@@ -183,13 +183,15 @@ dd{margin:0}
  #objective small,#objective kbd{display:none}
  #hud{font-size:12px}
  #timer{font-size:20px}
- #hint{bottom:calc(var(--edge) + 5em)}
- #bite,#course{bottom:calc(var(--edge) + 4.28rem)}
+ #hint{bottom:calc(var(--edge) + 4em)}
  #slow{top:calc(var(--edge) + 5em)}
  .animals{grid-template-columns:repeat(2,1fr)}
  #guide .animals button{padding:6px 6px 12px;gap:4px}
  #guide .animals button img{width:100%;max-height:14vh;object-fit:contain;margin-top:15px}
  .primary{height:50px}
+}
+@media(max-width:639px){
+ #bite,#course{bottom:calc(var(--edge) + 47px)}
 }
 @media(max-aspect-ratio:1/1){
  #photo{object-position:69% 25%}

@@ -43,13 +43,13 @@ export function trackLane(leg:number,z:number,curvature:number){
 export function preyWeight(speed:number,a:{running:boolean,escape:number}){
   return smooth(.03,2,speed)*(a.running?smooth(0,.115,a.escape):1)
 }
-// Local centre of the ribcage in the final pose, plus correction for the
-// different widths of the animals lying on their sides.
+// The longer bodies carry farther along the direction of the chase as
+// they fall. Keep their hind legs clear of the wolf's planted forepaws.
 export const resting={
-  hare:{center:.187,forward:.04,neck:.39},
-  roe:{center:.564,forward:.12,neck:1.04},
-  boar:{center:.478,forward:.094,neck:1.26},
-  fox:{center:.309,forward:.066,neck:.30}
+  hare:{center:.187,forward:.012,neck:.39,turn:1.05},
+  roe:{center:.564,forward:.071,neck:1.04,turn:.80},
+  boar:{center:.478,forward:.074,neck:1.26,turn:1.05},
+  fox:{center:.309,forward:.03,neck:.30,turn:.61}
 }
 export function stepPhase(phase:number,i:number,hare:boolean,gallop:number){
   const shift=hare?strides.bound.strike[i]:mix(strides.trot.strike[i],strides.gallop.strike[i],gallop)

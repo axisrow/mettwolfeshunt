@@ -5,8 +5,24 @@ import {outcrop} from '../src/granite.ts'
 import {SnowDepth,SnowCells,snowDivisions} from '../src/prints.ts'
 import {snowPatch} from '../src/landscape.ts'
 import {ground,creek} from '../src/terrain.ts'
+import {crown} from '../src/trees.ts'
 
 const paw=(x,z,kind='wolf',foot=0,yaw=0)=>({kind,time:.4,x,z,yaw,foot})
+test('hanging sprays and both faces of each bough share its attachment to the trunk',()=>{
+  for(let i=0;i<3;i++){
+    const g=crown(i),b=g.attributes.bough
+    assert.equal(b.count,g.attributes.position.count)
+    assert.ok(b.array.every(Number.isFinite))
+    for(let j=0;j<g.index.count;j+=3){
+      for(let k=0;k<4;k++){
+        const x=b.getComponent(g.index.getX(j),k)
+        assert.equal(x,b.getComponent(g.index.getX(j+1),k))
+        assert.equal(x,b.getComponent(g.index.getX(j+2),k))
+      }
+    }
+    assert.ok(!crown(i,true).attributes.bough)
+  }
+})
 test('rock variants stay within their collision cylinders on both LODs',()=>{
   for(let i=0;i<6;i++)for(const low of [true,false]){
     const g=outcrop(i,low),p=g.attributes.position

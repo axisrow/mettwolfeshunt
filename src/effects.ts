@@ -233,13 +233,14 @@ export class Weather {
     steam.setAttribute('velocity',new T.InterleavedBufferAttribute(buf,3,3))
     steam.setAttribute('params',new T.InterleavedBufferAttribute(buf,3,6))
     this.puff=new T.Points(steam,new T.ShaderMaterial({
-      uniforms:{time:{value:0},screenY:{value:760},mist:{value:stamp('steam')}},
+      uniforms:{time:{value:0},screenY:{value:760},mist:{value:stamp('steam')},muzzle:{value:new T.Vector3()}},
       transparent:true,depthWrite:false,
       vertexShader:`
       attribute vec3 velocity;
       attribute vec3 params;
       uniform float time;
       uniform float screenY;
+      uniform vec3 muzzle;
       varying float weight;
       void main(){
         float age=time-params.x;
@@ -253,7 +254,13 @@ export class Weather {
         vec4 mv=viewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*mv;
         gl_PointSize=clamp(screenY*params.z*(.18+t)/max(.01,-mv.z),1.,156.);
-        weight=(1.-t)*smoothstep(0.,.23,t)*(water?.137:.43);
+        // A galloping wolf catches up to the last warm exhalation. A
+        // dispersed cloud must not turn into a white spot over its rump.
+        weight=(1.-t)*smoothstep(0.,.23,t)*(water?.149*(1.-smoothstep(.31,.91,t)):.43);
+        if(water){
+          float wake=smoothstep(.57,1.67,distance(p,muzzle));
+          weight*=1.-.94*wake;
+        }
       }`,
       fragmentShader:`
       varying float weight;
@@ -286,16 +293,19 @@ export class Weather {
     this.clock+=dt
     this.spray.update(h,dt,size)
     this.tracks.draw(h,wolf,actors,this.clock,trail)
+    this.puff.material.uniforms.muzzle.value.copy(wolf.mouth)
     for(const o of [this.snow,this.puff]){
       o.material.uniforms.time.value=this.clock
       o.material.uniforms.screenY.value=size
     }
     if(this.clock>=this.nextBreath){
       this.nextBreath=this.clock+(h.wolf.speed>3?.47:1.55)
+      const run=smooth(2,9,h.wolf.speed)
       for(let i=0;i<8;i++){
         const a=h.wolf.yaw+(Math.random()-.5)*.66
         const k=.48+Math.random()*.75, m=wolf.mouth
-        this.emit(m.x,m.y,m.z,Math.sin(a)*k+.13,Math.random()*.48+.11,-Math.cos(a)*k,.94+i*.043,.39+.063*i)
+        this.emit(m.x,m.y,m.z,Math.sin(a)*k+.13,Math.random()*.48+.11+run*.28,-Math.cos(a)*k,
+          (.94+i*.043)*(1-.59*run),.39+.063*i)
       }
     }
   }

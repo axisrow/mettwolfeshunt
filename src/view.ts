@@ -59,7 +59,6 @@ export class View extends FollowCamera {
     this.wolf.setLow(quality==='low')
     for(const a of Object.values(this.actors))a.setLow(quality==='low')
     for(const tex of Object.values(maps)){tex.anisotropy=quality==='high'?4:1;tex.needsUpdate=true}
-    this.land.last.z=999
     this.wolf.fur.visible=quality!=='low'
     for(const a of Object.values(this.actors))a.fur.visible=quality==='high'
     this.sky.tracks.deformed=quality!=='low'
@@ -72,9 +71,9 @@ export class View extends FollowCamera {
     const cap=this.quality==='high'?2_890_000:this.quality==='medium'?1_410_000:this.cpu?179_200:751_000
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,Math.sqrt(cap/w/h)))
     this.renderer.setSize(w,h,false)
-    this.viewportHeight=h
-    this.camera.aspect=w/h
-    this.camera.updateProjectionMatrix()
+    this.setViewport(w,h)
+    // The horizontal culling angle changes even if the player stands still.
+    this.land.last.z=999
   }
   restart(){
     this.resetCamera()

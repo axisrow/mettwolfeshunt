@@ -4,6 +4,7 @@ import * as T from 'three'
 import '../tools/actors.mjs'
 import {species,preyKinds,strides,fauna} from '../src/fauna.ts'
 import {Creature} from '../src/animal.ts'
+import {FollowCamera} from '../src/camera.ts'
 import {PlantedMarks,SnowDepth} from '../src/prints.ts'
 import {Hunt,neutral,strideTime} from '../src/hunt.ts'
 import {Forest,ground} from '../src/terrain.ts'
@@ -362,6 +363,90 @@ test('the muzzle reaches the captured body and each resting mesh touches the sno
       assert.ok(near<.06,kind+' muzzle gap '+near)
       assert.ok(min>=-.013&&min<=.004,kind+' ground gap '+min)
       assert.ok(Math.abs(h.gap-(fauna[kind].bite-.01))<1e-6)
+    }
+  }
+})
+
+test('each fallen animal settles its lower hooves or paws into the slope without stretching the limbs',()=>{
+  const v=new T.Vector3(),go={...neutral(),up:true}
+  for(const kind of preyKinds){
+    const h=new Hunt(forest,9,'easy'),actor=actors[kind],mesh=actor.mesh
+    h.pick(kind,true,false)
+    let active=0
+    for(let i=0;i<1100&&h.finishTime<.68;i++){
+      if(h.canStrike&&++active===24)h.attack()
+      h.step(1/30-1e-9,i>=49?go:{...neutral(),left:i>=7&&i<17,right:i>=23&&i<34})
+    }
+    assert.ok(h.contact&&h.target===kind)
+    for(const flat of [true,false]){
+      actor.animate(h,h.simTime,flat)
+      wolf.animate(h,h.simTime,flat)
+      // Sample the forward surface of both braced forelegs in their
+      // own vertical plane. The torso may be hidden in projection, but
+      // a hip or a shank must not pass through the wolf's planted leg.
+      const front=new Float32Array(110*200).fill(Infinity)
+      const pixel=p=>Math.floor(200*p.x)+55+(Math.floor(200*p.y)+41)*110
+      const local=wolf.group.matrixWorld.clone().invert()
+      const skin=wolf.mesh.geometry.attributes.skinIndex
+      for(let i=0;i<skin.count;i++){
+        if(skin.getX(i)<11||skin.getX(i)>20)continue
+        wolf.mesh.getVertexPosition(i,v).applyMatrix4(wolf.mesh.matrixWorld).applyMatrix4(local)
+        if(v.y>.56)continue
+        const key=pixel(v)
+        for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+          const j=key+dx+110*dy
+          front[j]=Math.min(front[j],v.z)
+        }
+      }
+      let separation=Infinity
+      const gap=Array(29).fill(Infinity)
+      const {skinIndex:index}=mesh.geometry.attributes
+      for(let i=0;i<index.count;i++){
+        const k=index.getX(i)
+        mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld)
+        if(paws.includes(k))gap[k]=Math.min(gap[k],v.y-(flat?0:ground(v.x,v.z)))
+        v.applyMatrix4(local)
+        if(Math.abs(v.x)<.23&&v.y<.54&&v.y>-.18)
+          separation=Math.min(separation,front[pixel(v)]-v.z)
+      }
+      assert.ok(separation>.015,kind+' foreleg clearance '+separation)
+      for(const k of [20,28])assert.ok(Math.abs(gap[k])<.013,kind+' lower '+k+' '+gap[k])
+      for(const k of [15,24])assert.ok(gap[k]>.005&&gap[k]<.065,kind+' upper '+k+' '+gap[k])
+      for(const k of [11,16,21,25])for(let i=k;i<(k<20?k+4:k+3);i++){
+        const len=actor.bones[i+1].position.distanceTo(actor.bones[i].position)
+        assert.ok(Math.abs(len-actor.rest[i+1].distanceTo(actor.rest[i]))<1e-6,kind+' bone '+i)
+      }
+    }
+  }
+})
+
+test('the Easy prompt leaves room for the four paws in the recorded approach on narrow and wide screens',()=>{
+  // Bottom edge of the guidance panel plus its measured height. Include
+  // both the single and double row HUDs and the full HD reference.
+  const screens=[[320,568,125,104],[422,706,125,104],[568,320,61,97],[667,375,66,108],
+    [800,600,78,104],[1024,768,99,121],[1366,768,100,123],[1920,1080,140,172],[2560,1080,144,181]]
+  const h=new Hunt(forest,9,'easy')
+  h.pick('hare',true,false)
+  const views=screens.map(([width,height])=>{
+    const c=new FollowCamera()
+    c.setViewport(width,height)
+    c.moveCamera(h,0)
+    return c
+  })
+  const dt=1/30-1e-9,foot=new T.Vector3(),projected=new T.Vector3()
+  for(let i=0;i<396;i++){
+    h.step(dt,{...neutral(),up:i>=49,left:i>=7&&i<17,right:i>=23&&i<34})
+    wolf.animate(h,h.simTime)
+    for(const c of views)c.moveCamera(h,dt)
+    for(const k of paws){
+      foot.setFromMatrixPosition(wolf.bones[k].matrixWorld)
+      foot.y-=wolf.rest[k].y
+      for(const [j,c] of views.entries()){
+        const [width,height,below,half]=screens[j]
+        const pos=projected.copy(foot).project(c.camera)
+        if(Math.abs(pos.x*width*.5)>half)continue
+        assert.ok((pos.y+1)*height*.5>below+4,width+'×'+height+' paw '+k+' at '+i)
+      }
     }
   }
 })

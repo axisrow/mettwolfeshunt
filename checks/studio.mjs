@@ -2,13 +2,17 @@
 import assert from 'node:assert/strict'
 import {readFileSync,existsSync,mkdirSync} from 'node:fs'
 import {chromium} from '@playwright/test'
+const angle=process.env.EGL?['--use-gl=angle','--use-angle=gl-egl','--ignore-gpu-blocklist','--ozone-platform=headless']:[]
 const b=await chromium.launch({
   executablePath:process.env.CHROMIUM || (existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),
-  args:['--enable-unsafe-swiftshader']
+  args:['--enable-unsafe-swiftshader',...angle]
 })
 const out='work/browser'
 mkdirSync(out,{recursive:true})
 const p=await b.newPage({viewport:{width:1296,height:810}})
+// Both panels have their own WebGL context. On a shared software GPU
+// compiling a new animal for each can span several slow frames.
+p.setDefaultTimeout(120000)
 const issues=[]
 p.on('pageerror',err=>issues.push(String(err)))
 p.on('console',m=>{if(m.type()==='error')issues.push(m.text().slice(-800))})

@@ -8,7 +8,8 @@ import {fauna,preyKinds} from '../src/fauna.ts'
 import {offset,dist,delta} from '../src/math.ts'
 
 const forest=new Forest(),dt=1/30-1e-9,go={...neutral(),up:true}
-const frames=Number(process.env.CAMERA_ROUTES??12)
+const examples=[1,2,3,4,5,9,17,24,37,59,68,70,322,330,333,343,362,475]
+const frames=Number(process.env.CAMERA_ROUTES??examples.length)
 function project(c,p,height){
   return new Vector3(p.x,ground(p.x,p.z)+height,p.z).project(c.camera)
 }
@@ -49,8 +50,8 @@ test('in the recorded approach the body of the hare clears the muzzle from the p
 test('camera clears solid obstacles, keeps all four prey species on screen and settles after the landing',t=>{
   let steps=0,aimed=0,sighted=0,close=0,overlap=0,seen=0
   for(let route=0;route<frames;route++){
-    // Include the close trees on routes 17 and 37 in short CI runs.
-    const seed=frames<=12?[1,2,3,4,5,9,17,24,37,59,68,70][route]:route+1
+    // Include the close trunks that shorten the arm to under a metre.
+    const seed=frames<=examples.length?examples[route]:route+1
     const kind=preyKinds[(seed-1)%preyKinds.length]
     const h=new Hunt(forest,seed,'easy')
     h.pick(kind,true,false)
@@ -74,6 +75,10 @@ test('camera clears solid obstacles, keeps all four prey species on screen and s
         const nose=project(c,offset(w,w.yaw,.705),.68+w.lift)
         const body=project(c,a,fauna[kind].body*.56+a.lift)
         aimed++
+        if(examples.includes(seed)){
+          assert.ok(Math.abs(body.y)<.8,label+' framing')
+          assert.ok(c.marker(h).y<.93,label+' pin')
+        }
         if(Math.abs(body.x)<.94&&Math.abs(body.y)<.8&&body.z<1)sighted++
         if(h.gap>=2&&h.gap<=4.2){
           close++
@@ -104,4 +109,25 @@ test('manual orbit can put a trunk behind the back, even closer than one metre',
     c.moveCamera(h,dt)
     assert.ok(dist(c.camera.position,tree)>tree.r+.12)
   }
+})
+
+test('a paused resize leaves space for the guidance bar without losing a manual orbit',()=>{
+  const c=new FollowCamera()
+  const h=new Hunt(forest,9,'easy')
+  c.setViewport(1920,1080)
+  c.orbit=.1
+  c.moveCamera(h,0)
+  const original=c.camera.position.clone(),wide=c.camera.fov
+  c.setViewport(422,706)
+  c.moveCamera(h,0)
+  assert.ok(c.camera.fov>wide+3)
+  assert.ok(c.camera.position.distanceTo(original)>.49)
+  const narrow=c.camera.matrixWorld.clone()
+  c.moveCamera(h,dt)
+  assert.deepEqual(c.camera.matrixWorld.elements,narrow.elements)
+  c.setViewport(1920,1080)
+  c.moveCamera(h,0)
+  assert.equal(c.orbit,.1)
+  assert.ok(c.camera.position.distanceTo(original)<1e-8)
+  assert.equal(c.camera.fov,wide)
 })

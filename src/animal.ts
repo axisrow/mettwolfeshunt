@@ -261,6 +261,46 @@ export class Creature {
   private arcAim=new V()
   private arcBend=new V()
   private arcOld=new V()
+  // When the ribcage rolls onto the bank the world vertical stops
+  // coinciding with the local vertical. Let the lower pair rest on the
+  // surface and the upper pair drape across them. Rotate each chain as a
+  // unit so the elbow and hock keep their angles and segment lengths.
+  private settleLimbs(t:number,flat:boolean){
+    if(this.kind==='wolf'||t<=.26)return
+    const b=this.bones,body=this.group
+    const up=this.ray.set(0,1,0).applyQuaternion(this.plane.copy(body.quaternion).invert())
+    const padding={hare:.027,roe:.034,boar:.041,fox:.024}[this.kind]
+    for(const id of [20,28,15,24]){
+      const high=id===15||id===24
+      const ease=smooth(high?.32:.26,high?.62:.479,t)
+      if(!ease)continue
+      // The lower thigh and shoulder already carry the weight. Let the
+      // pasterns and shanks take up the small remaining drop on this side.
+      const start=high?id-(id<=20?4:3):id-(id<=20?2:1)
+      const joint=b[start].position,foot=b[id].position
+      const above=padding*(high?2.36:1)
+      const axis=this.arcOld.subVectors(foot,joint)
+      const length=axis.length()
+      axis.normalize()
+      const vertical=axis.dot(up)
+      const dir=this.arcAim.copy(axis).addScaledVector(up,-vertical).normalize()
+      const target=this.arcFoot.copy(foot)
+      let rise=vertical
+      for(let j=0;j<3;j++){
+        const world=this.target.copy(target).applyQuaternion(body.quaternion).add(body.position)
+        const diff=above+(flat?0:ground(world.x,world.z))-world.y
+        rise=clamp(rise+diff/length,-.59,.23)
+        target.copy(joint).addScaledVector(up,rise*length)
+          .addScaledVector(dir,length*Math.sqrt(1-rise*rise))
+      }
+      const goal=this.arcBend.copy(foot).lerp(target,ease).sub(joint).normalize()
+      const turn=this.plane.setFromUnitVectors(axis,goal)
+      for(let j=start;j<=id;j++){
+        b[j].quaternion.premultiply(turn)
+        if(j>start)b[j].position.sub(joint).applyQuaternion(turn).add(joint)
+      }
+    }
+  }
   // Preserve the stride's joint angles by aiming the whole leg at the
   // footprint. The snow contact solve below handles height on sloping ground.
   private followTrack(h:Hunt,weight:number){
@@ -481,9 +521,9 @@ export class Creature {
       const bite=fauna[kind].bite-.01
       const x=w.x+bite*Math.sin(w.yaw),z=w.z-bite*Math.cos(w.yaw)
       const fall=hunt.contact?settle:1
-      const {center,forward}=resting[kind]
+      const {center,forward,turn}=resting[kind]
       const anchorX=hunt.contact?a.x:x,anchorZ=hunt.contact?a.z:z
-      const yaw=a.yaw+delta(a.yaw,w.yaw+1.18)*fall
+      const yaw=a.yaw+delta(a.yaw,w.yaw+turn)*fall
       const roll=-Math.PI*.5*fall,spread=-Math.sin(roll)
       const c=Math.cos(yaw),s=Math.sin(yaw)
       const base=flat?0:ground(anchorX,anchorZ)
@@ -577,6 +617,7 @@ export class Creature {
       if(weight>0)this.followTrack(hunt,weight*smooth(.018,.21,curve))
       this.plant(flat,weight?a.legs:undefined,weight)
     }
+    if(feeding&&!wolf)this.settleLimbs(hunt.finishTime,flat)
     if(wolf&&feeding&&hunt.contact){
       this.braking??=new Braking()
       this.braking.apply(hunt,b,r,this.group,flat,(i,j,x)=>this.lane(i,j,x))

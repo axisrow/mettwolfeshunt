@@ -144,6 +144,7 @@ export function barkMaterial(){
 export function crown(type:number,young=false){
   const rnd=random(17*type+137)
   const g=blank()
+  const bough:number[]=[]
   const count=young?7:type===1?13:17
   for(let j=0;j<count;j++){
     const frac=j/count
@@ -159,6 +160,7 @@ export function crown(type:number,young=false){
       const shade=(.58+.51*rnd())*(.62+.52*frac)
       const sway=length*(rnd()-.5)*.61
       const bend=length*rnd()*.18
+      const start=g.p.length/3
       for(const flat of [false,true]){
         if(flat && !dense && frac<.86)continue
         strip(g,3)
@@ -194,6 +196,11 @@ export function crown(type:number,young=false){
           }
         }
       }
+      // The top, hanging sprays and edges of a limb move as one, even
+      // when the camera brushes through a branch. xyz is its end point,
+      // w its height at the trunk. Young trees retain their solid stems.
+      if(!young)for(let k=start;k<g.p.length/3;k++)
+        bough.push(x*length-z*sway-y*y*.011,low-drop,z*length+x*sway,low)
     }
   }
   // Use the narrow branch, rising up from the trunk at the tip.
@@ -207,9 +214,12 @@ export function crown(type:number,young=false){
                Math.sin(a)*w-Math.cos(a)*reach)
       g.uv.push(u,k>0?.417:.023)
       g.c.push(.91,.952,.99)
+      if(!young)bough.push(0,0,0,0)
     }
   }
-  return geometry(g)
+  const geo=geometry(g)
+  if(!young)geo.setAttribute('bough',new T.Float32BufferAttribute(bough,4))
+  return geo
 }
 
 export function shrub(type:number){

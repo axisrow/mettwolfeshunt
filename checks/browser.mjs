@@ -8,9 +8,10 @@ import {Forest} from '../src/terrain.ts'
 import {Hunt,neutral} from '../src/hunt.ts'
 import {delta,bearing} from '../src/math.ts'
 
+const angle=process.env.EGL?['--use-gl=angle','--use-angle=gl-egl','--ignore-gpu-blocklist','--ozone-platform=headless']:[]
 const browser=await chromium.launch({
   executablePath:process.env.CHROMIUM || (existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),
-  args:['--enable-unsafe-swiftshader']
+  args:['--enable-unsafe-swiftshader',...angle]
 })
 const out='work/browser'
 mkdirSync(out,{recursive:true})
@@ -18,6 +19,7 @@ const quality=process.env.CHECK_QUALITY||'low'
 assert.ok(['low','medium','high','auto'].includes(quality))
 const errors=[], network=[]
 const p=await browser.newPage({viewport:quality==='high'?{width:896,height:504}:{width:1176,height:690}})
+p.setDefaultTimeout(180000)
 p.on('pageerror',err=>errors.push(String(err)))
 p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(-800))})
 p.on('request',req=>{if(!req.url().startsWith('data:')&&!req.url().startsWith('blob:'))network.push(req.url())})
@@ -28,7 +30,7 @@ const select=async q=>p.locator(q).first().evaluate(e=>e.click())
 const tick=ms=>p.evaluate(ms=>window.frameTest(ms),ms)
 async function snap(key){
   const prefix=quality==='low'?'':quality+'-'
-  await p.screenshot({path:out+'/'+prefix+key+'.jpg',quality:94,timeout:60000})
+  await p.screenshot({path:out+'/'+prefix+key+'.jpg',quality:94})
 }
 async function checkCourse(){
   const issues=await p.evaluate(()=>{
@@ -53,7 +55,7 @@ async function loadRound(){
   // Texture decoding and painting each preparation stage may take different
   // numbers of frames. Step only requested paints, without advancing gameplay.
   for(let i=0;i<12&&!await check('#hud');i++){
-    await p.waitForFunction(()=>window.waitingForDraw()||!document.querySelector('#error').hidden,undefined,{polling:100,timeout:60000})
+    await p.waitForFunction(()=>window.waitingForDraw()||!document.querySelector('#error').hidden,undefined,{polling:100})
     if(await check('#error'))throw new Error('WebGL initialization failed. '+errors.join('\n'))
     await tick(17)
   }

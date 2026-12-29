@@ -10,6 +10,7 @@ export class FollowCamera {
   camera=new T.PerspectiveCamera(54,1,.047,300)
   ready=false
   viewportHeight=1080
+  private reframe=false
   angle=0
   zoom=0
   orbit=0
@@ -26,6 +27,15 @@ export class FollowCamera {
   private bob=0
   private swing=0
   reduced=false
+  setViewport(width:number,height:number){
+    const aspect=width/height
+    // Resizing or rotating the screen may change two rows of HUD into
+    // one even during a pause, when the animation delta is zero.
+    if(this.camera.aspect!==aspect||height!==this.viewportHeight)this.reframe=true
+    this.viewportHeight=height
+    this.camera.aspect=aspect
+    this.camera.updateProjectionMatrix()
+  }
   resetCamera(){
     this.angle=this.zoom=this.orbit=this.pitch=this.retain=0
     this.side=this.pursuit=this.shoulder=this.bank=this.bob=this.swing=0
@@ -38,14 +48,34 @@ export class FollowCamera {
     const w=h.contact?.stop??h.wolf
     const sight=offset(w,w.yaw,.66)
     let best=-Infinity,angle=1.49
-    for(const turn of [1.49,-1.49,1.27,-1.27,1.69,-1.69,.99,-.99,1.92,-1.92]){
+    for(const turn of [1.49,-1.49,1.27,-1.27,1.69,-1.69,.99,-.99,1.92,-1.92,1.83,-1.83,1.09,-1.09,2.06,-2.06]){
       let score=1.1-.78*Math.abs(Math.abs(turn)-1.49)+.58*(this.side===Math.sign(turn)?1:0)
+      // The torso falls to the left. From that side, sight along the
+      // neck rather than straight down the spine of a larger animal.
+      if(h.target!=='hare')
+        score+=.94*fauna[h.target].body*smooth(1.17,1.89,turn)
       const direction=w.yaw+turn
       const camera=offset(w,direction,-4.15-1.08*smooth(1.35,.54,this.camera.aspect))
       if(!h.forest.clear(w,camera,.24))score-=6
       if(!h.forest.clear(sight,camera,.13))score-=3.9
       if(!h.forest.clear(w,camera,.62))score-=1
       if(h.forest.blocked(camera.x,camera.z,.98))score-=1
+      // The centre line may be clear even when the lens would sit in
+      // the lower crown of a spruce. Prefer room for the foreground
+      // on both sides, especially if a long drooping bough points at us.
+      const eyeHeight=ground(w.x,w.z)+1.33
+      const dx=Math.sin(direction),dz=-Math.cos(direction)
+      h.forest.near(camera.x,camera.z,b=>{
+        if(b.kind!=='tree'||b.rot>5.85&&b.h>6)return
+        const x=b.x-camera.x,z=b.z-camera.z
+        const reach=b.h*(b.type===0?.207:b.type===2?.194:.17)
+        const depth=x*dx+z*dz
+        if(depth< -reach||depth>reach+2.9)return
+        const height=ground(b.x,b.z)+b.high*b.h-eyeHeight-reach*.45
+        const space=Math.hypot(Math.max(0,Math.abs(x*dz-z*dx)-reach),
+          Math.max(0,height),Math.max(0,depth-1.65-reach))
+        score-=.88*smooth(1.38,.04,space)*smooth(-reach,.67,depth)
+      })
       for(let j=1;j<=4;j++){
         const yaw=w.yaw+mix(this.shoulder,turn,j/5)
         if(!h.forest.clear(w,offset(w,yaw,-3.72),.22))score-=.41
@@ -136,7 +166,7 @@ export class FollowCamera {
     const soft=Math.max(.56,Math.min(span(yaw,true),future))
     const limit=mix(Math.min(length,soft),safe,ending)
     const smoothed=damp(this.distance,limit,limit<this.distance?13:4.9,dt)
-    this.distance=this.ready?Math.min(safe,smoothed):safe
+    this.distance=this.ready&&!this.reframe?Math.min(safe,smoothed):safe
     return yaw
   }
   moveCamera(h:Hunt,dt:number){
@@ -189,19 +219,29 @@ export class FollowCamera {
     cam.position.set(to.x,Math.max(limit,this.altitude+rise-.65+adjust*.39+this.bob),to.z)
     const behind=smooth(.41,2.4,this.distance)
     const shift=smooth(3.55,5.08,h.finishTime)*(1-narrow)
-    const track=offset(w,yaw,(1.85+1.09*sprint-.62*pursuit)*(1-end)*behind+.31*end+.58*(1-behind)*(1-end),
+    // When a trunk pushes the lens almost over the back, keep looking
+    // beyond the shoulders. The target marker still needs room above it.
+    const closeAim=.58+(.56+.36*fauna[h.target].body)*pursuit*smooth(1.45,3.15,h.gap)
+    const track=offset(w,yaw,(1.85+1.09*sprint-.62*pursuit)*(1-end)*behind+.31*end+closeAim*(1-behind)*(1-end),
       (.161*(1-sprint)*(1-end)*(1-pursuit)-shift*cam.aspect*.367)*behind)
     const dx=h.quarry.x-w.x,dz=h.quarry.z-w.z
     const cross=dx*Math.cos(yaw)+dz*Math.sin(yaw)
     const frame=clamp(cross,-1.7,1.7)*(pursuit*(.47+.07*behind)+end*.48*(1-behind))
     track.x+=frame*Math.cos(yaw)
     track.z+=frame*Math.sin(yaw)
-    const margin=guided*(.152+.27*smooth(720,350,this.viewportHeight)+.14*narrow)
+    const height=this.viewportHeight
+    const compact=smooth(900,480,height)
+    const shallow=smooth(475,305,height)
+    const stacked=cam.aspect*height<640&&(height>550||cam.aspect<=1)
+    const margin=guided*(.152+.27*smooth(720,350,height)+.14*narrow+
+      behind*((.16+.17*compact+.24*shallow)*smooth(.7,6,this.chaseSpeed)+
+        (stacked?.32*smooth(824,516,height):0)))
     const aimHeight=this.altitude-.159+this.pitch*.14*(1-end)+.09*sprint+end*(.23*behind-.14)
     cam.lookAt(track.x,aimHeight-margin+this.bob*.31,track.z)
     cam.rotateZ(this.bank)
     const fov=48.2+7.26*sprint+adjust*6.7+4*narrow-11*end-3.1*pursuit
-    cam.fov=this.ready?damp(cam.fov,fov,6,dt):fov
+    cam.fov=this.ready&&!this.reframe?damp(cam.fov,fov,6,dt):fov
+    this.reframe=false
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
     this.ready=true

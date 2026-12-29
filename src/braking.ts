@@ -7,8 +7,10 @@ import {ground} from './terrain.ts'
 // one last swing, then takes the load as the chest comes down. The pelvis
 // carries on travelling after the hind pads have touched the snow.
 export const brace=[
-  {id:15,z:-.493,start:.026,down:.232,height:.096},
-  {id:20,z:-.356,start:.056,down:.278,height:.085},
+  // The prey rolls to the wolf's left. Plant the left paw under the
+  // shoulder and step past it with the right to clear the hindquarters.
+  {id:15,z:-.297,start:.026,down:.232,height:.096},
+  {id:20,z:-.458,start:.056,down:.278,height:.085},
   {id:24,z:.405,start:.034,down:.194,height:.087},
   {id:28,z:.55,start:.023,down:.15,height:.076}
 ] as const

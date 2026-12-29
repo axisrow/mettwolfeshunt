@@ -35,7 +35,7 @@ export class Foliage {
     m.onBeforeCompile=s=>{
       Object.assign(s.uniforms,this.uniforms(),{treeShade:{value:shadow}})
       const decl='centroid varying float vRange; centroid varying vec3 vWorld; centroid varying vec3 vRel; centroid varying float vFade;\n'
-      s.vertexShader=decl+plantWind+s.vertexShader
+      s.vertexShader=decl+plantWind+(role==='crown'?branchFlex:'')+s.vertexShader
       .replace('#include <begin_vertex>',`
         #include <begin_vertex>
         vec3 root=instanceMatrix[3].xyz;
@@ -57,7 +57,10 @@ export class Foliage {
           transformed.x+=lateral;
           transformed.z+=.39*lateral;
           transformed.y+=.003*tip*sin(windTime*1.57+root.x*.45+position.y*18.+position.z*7.);
-          ${role==='crown'?'vFade=1.-smoothstep(treeRange-4.,treeRange+4.,range);':''}
+          ${role==='crown'?`
+            vFade=1.-smoothstep(treeRange-4.,treeRange+4.,range);
+            if(range<7. && bough.w>0.)transformed=partBranch(transformed,root);
+          `:''}
         `:''}
       `).replace('#include <project_vertex>',`
         #include <project_vertex>
@@ -85,7 +88,7 @@ export class Foliage {
               // root is even in frame. Clear the tips before they fill a
               // corner of the picture. Keep the low understory closer.
               float cover=smoothstep(.40+.34*p,.84+.57*p,radial)
-                *smoothstep(${role==='crown'?'1.46,2.24':'.42,1.26'},vRange);
+                *smoothstep(${role==='crown'?'.64,1.02':'.42,1.26'},vRange);
               if(prey.w>0.){
                 vec3 sight=prey.xyz-cameraPosition;
                 float t=clamp(dot(here,sight)/max(.01,dot(sight,sight)),0.,1.);
@@ -94,6 +97,7 @@ export class Foliage {
                 cover=min(cover,smoothstep(radius*.67,radius*1.44,edge));
               }
               ${role==='spruce'||role==='near'?'cover=max(cover,smoothstep(1.15,1.7,vRange)*.86);':''}
+              ${role==='crown'?'cover=smoothstep(.12,.38,cover);':''}
               coverage*=cover;
             }
           `:''}
@@ -132,6 +136,33 @@ export class Foliage {
     return m
   }
 }
+// Fold an entire spray back to its joint before it reaches the lens.
+// Cutting individual needles with transparency leaves a stippled edge
+// and can expose a section of a hanging spray without its parent bough.
+const branchFlex=`
+  attribute vec4 bough;
+  float clearance(vec3 p,vec3 ray,float invLength){
+    float along=clamp(dot(p,ray)*invLength,0.,1.);
+    float room=length(p-ray*along);
+    float opening=.54+.29*along;
+    return min(smoothstep(opening,opening+.78,room),smoothstep(.76,2.48,length(p)));
+  }
+  vec3 partBranch(vec3 v,vec3 root){
+    vec3 start=vec3(-bough.w*bough.w*.011,bough.w,0.);
+    vec3 base=root-cameraPosition+mat3(instanceMatrix)*start;
+    vec3 arm=mat3(instanceMatrix)*(bough.xyz-start);
+    if(base.y>4.5||base.y< -2.6)return v;
+    vec3 ray=subject-cameraPosition;
+    float invLength=1./max(.01,dot(ray,ray));
+    float r=clearance(base+arm,ray,invLength);
+    r=min(r,clearance(base+arm*.52,ray,invLength));
+    float radial=1.-smoothstep(5.8,7.,length(root.xz-cameraPosition.xz));
+    float weight=(1.-r)*radial;
+    vec3 folded=v-start;
+    folded.y+=length(folded.xz)*weight*.46;
+    return start+folded*(1.-.94*weight);
+  }
+`
 const plantWind=`
   uniform float treeRange;
   uniform float windTime;

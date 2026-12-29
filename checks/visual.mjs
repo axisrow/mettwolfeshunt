@@ -2,14 +2,21 @@
  * test hooks into the engine or non-game graphics. Advance every simulation
  * frame, skipping only GPU draws between the requested reference frames.
  * WIDTH=1280 TAG=sample npm run check:visual -- entry forest leap
- * FILM=1 WIDTH=1920 TAG=pursuit npm run check:visual */
+ * FILM=1 WIDTH=1920 TAG=pursuit npm run check:visual
+ * ANIMAL=roe TAG=roe npm run check:visual -- signal leap contact */
 import assert from 'node:assert/strict'
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {chromium} from '@playwright/test'
 import {PNG} from 'playwright-core/lib/utilsBundle'
 
 const width=Number(process.env.WIDTH??1920),quality=process.env.CHECK_QUALITY??'high'
-const tag=process.env.TAG??'capture',out='work/visual/'+tag
+const animal=process.env.ANIMAL??'hare'
+// For each quarry, keep the same initial input, seed and 23-frame
+// reaction time. These are replay keyframes, not game or physics settings.
+const replays={hare:[374,416],roe:[610,652],boar:[283,325],fox:[444,488]}
+assert.ok(Object.hasOwn(replays,animal))
+const [signal,caught]=replays[animal],launch=signal+23
+const tag=process.env.TAG??animal+'-capture',out='work/visual/'+tag
 assert.match(tag,/^[a-zA-Z0-9._-]+$/)
 assert.ok(width>=640&&Number.isInteger(width/16))
 const film=process.env.FILM==='1'
@@ -68,12 +75,12 @@ try{
   })
   await page.setContent(readFileSync('dist/index.html','utf8'),{timeout:120000})
   await page.evaluate(()=>document.fonts.ready)
-  await page.evaluate(q=>{
+  await page.evaluate(({q,animal,launch,caught})=>{
     const el=s=>document.querySelector(s)
     window.tick(17)
     el('[data-level=easy]').click()
     el('#cover [data-action=guide]').click()
-    el('[data-animal=hare]').click()
+    el('[data-animal='+animal+']').click()
     el('#toolbar [data-action=settings]').click()
     el('#quality').value=q
     el('#quality').dispatchEvent(new Event('change'))
@@ -102,16 +109,16 @@ try{
     const mipmaps=gl.generateMipmap.bind(gl)
     gl.generateMipmap=(...a)=>{if(draw||pos===0)mipmaps(...a)}
     const key=(code,on)=>window.dispatchEvent(new KeyboardEvent(on?'keydown':'keyup',{code,bubbles:true,cancelable:true}))
-    // Idle, both turns on foot, a run along the creek, leap at 2.8 m.
+    // Both turns on foot, pursuit, jump on cue and release upon contact.
     const input={7:['ArrowLeft',true],17:['ArrowLeft',false],23:['ArrowRight',true],
-      34:['ArrowRight',false],49:['ArrowUp',true],397:['Space',true],416:['ArrowUp',false]}
+      34:['ArrowRight',false],49:['ArrowUp',true],[launch]:['Space',true],[caught]:['ArrowUp',false]}
     window.advance=frame=>{
       stats.calls=stats.triangles=0
       if(frame<=0){draw=true;window.tick(-frame)}
       for(;pos<frame;pos++){
         draw=pos+1===frame
         if(input[pos])key(...input[pos])
-        if(pos===397)key('Space',false)
+        if(pos===launch)key('Space',false)
         window.tick(1000/30-.000001)
       }
       draw=false
@@ -119,7 +126,7 @@ try{
         time:el('#time').innerText,hidden:el('#hud').hidden,gap:el('#distance').textContent,
         jump:el('#bite').hidden?'':el('#bite').innerText,...stats}
     }
-  },quality)
+  },{q:quality,animal,launch,caught})
   for(let i=0;i<16&&!await page.locator('#hud').isVisible();i++){
     await page.waitForFunction(()=>window.painting()||!document.querySelector('#error').hidden,undefined,{polling:100,timeout:150000})
     if(await page.locator('#error').isVisible())throw Error('Loading failed. '+errors.join('\n'))
@@ -149,11 +156,12 @@ try{
   }
   await page.evaluate(()=>window.tick(0))
   if(film){
-    const from=Number(process.env.START??0),end=Number(process.env.END??560)
+    const from=Number(process.env.START??0),end=Number(process.env.END??caught+144)
     for(let i=from;i<end;i++)await capture(i,i)
   }else{
-    for(const [key,i] of Object.entries({turn:14,sprint:91,forest:207,creek:296,signal:383,leap:407,
-        catch:416,touch:422,fold:430,land:449,rest:470,contact:518})){
+    for(const [key,i] of Object.entries({turn:14,push:74,sprint:91,forest:207,bank:240,creek:signal-78,near:signal-2,
+        signal:signal+9,leap:launch+10,catch:caught,touch:caught+6,fold:caught+14,
+        land:caught+33,rest:caught+54,contact:caught+102}).sort((a,b)=>a[1]-b[1])){
       if(requested(key))await capture(key,i)
     }
   }
