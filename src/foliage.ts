@@ -1,0 +1,128 @@
+import * as T from 'three'
+
+export class Foliage {
+  clock={value:0}
+  detail={value:31}
+  subject=new T.Vector3()
+  prey=new T.Vector4(0,0,0,0)
+
+  // Keep solid sapling trunks and stems. Short flexible plants lean away
+  // from the wolf, and brush crossed by the sightline settles into the snow.
+  uniforms(){
+    return {
+      treeRange:this.detail, windTime:this.clock,
+      subject:{value:this.subject},prey:{value:this.prey}
+    }
+  }
+  brush(){
+    const m=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+    m.onBeforeCompile=s=>{
+      Object.assign(s.uniforms,this.uniforms())
+      s.vertexShader=plantWind+s.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        transformed=flex(transformed);
+      `)
+    }
+    return m
+  }
+
+  layer(map:T.Texture,cutout:number,shadow:T.Texture,role:'crown'|'near'|'far'|'grass'|'spruce'){
+    const m=new T.MeshBasicMaterial({map,vertexColors:true,side:T.DoubleSide,alphaTest:cutout,alphaToCoverage:true})
+    m.customProgramCacheKey=()=>'winter-'+role
+    m.onBeforeCompile=s=>{
+      Object.assign(s.uniforms,this.uniforms(),{treeShade:{value:shadow}})
+      const decl='varying float vRange; varying vec3 vWorld; varying vec3 vRel; varying float vFade;\n'
+      s.vertexShader=decl+plantWind+s.vertexShader
+      .replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        vec3 root=instanceMatrix[3].xyz;
+        vec2 plane=root.xz-cameraPosition.xz;
+        float range=length(plane);
+        float gust=sin(.91*windTime+root.x*.27+root.z*.22+position.y*1.6)+.42*sin(1.86*windTime+root.z*.74);
+        vFade=1.;
+        ${role==='grass'?'transformed=flex(transformed);':''}
+        ${role==='spruce'? 'transformed.x+=.018*gust*position.y*position.y;':''}
+        ${role==='far'?`
+          vFade=smoothstep(treeRange-4.,treeRange+4.,range);
+          // Keep the lower trunk below the branches. Give a stable width
+          // to the trees while their three-dimensional crown takes over.
+          transformed.y+=.007*gust*position.y;
+        `:''}
+        ${role==='crown'||role==='near'?`
+          float tip=smoothstep(.018,.19,length(position.xz));
+          float lateral=.0019*gust*(tip+.61*position.y*position.y);
+          transformed.x+=lateral;
+          transformed.z+=.39*lateral;
+          transformed.y+=.003*tip*sin(windTime*1.57+root.x*.45+position.y*18.+position.z*7.);
+          ${role==='crown'?'vFade=1.-smoothstep(treeRange-4.,treeRange+4.,range);':''}
+        `:''}
+      `).replace('#include <project_vertex>',`
+        #include <project_vertex>
+        vRange=length(mvPosition.xyz);
+        vWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+        vRel=position;
+      `)
+      s.fragmentShader=decl+'uniform sampler2D treeShade; uniform vec3 subject; uniform vec4 prey;\n'+s.fragmentShader
+        .replace('#include <alphatest_fragment>',`
+          #include <alphatest_fragment>
+          float coverage=vFade;
+          ${role!=='far'?`
+            if(vRange<6.9 || (prey.w>0. && vRange<17.)){
+              vec3 ray=subject-cameraPosition;
+              vec3 here=vWorld-cameraPosition;
+              float p=clamp(dot(here,ray)/max(.01,dot(ray,ray)),0.,1.);
+              float radial=length(here-p*ray);
+              float cover=smoothstep(.40+.34*p,.84+.57*p,radial)*smoothstep(.42,1.26,vRange);
+              if(prey.w>0.){
+                vec3 sight=prey.xyz-cameraPosition;
+                float t=clamp(dot(here,sight)/max(.01,dot(sight,sight)),0.,1.);
+                float radius=prey.w*(.53+.47*t);
+                float edge=length(here-t*sight);
+                cover=min(cover,smoothstep(radius*.67,radius*1.44,edge));
+              }
+              ${role==='spruce'||role==='near'?'cover=max(cover,smoothstep(1.15,1.7,vRange)*.86);':''}
+              coverage*=cover;
+            }
+          `:''}
+          // Sample coverage, never a screen-space random discard. At 1x
+          // sampling keep the innermost opaque silhouette.
+          diffuseColor.a*=coverage;
+          if(diffuseColor.a<.1)discard;
+          vec3 dir=normalize(vWorld-cameraPosition);
+          float back=max(0.,dot(dir, normalize(vec3(.023,.16,-1.))));
+          float sun=pow(back,29.);
+          float shade=texture2D(treeShade,vWorld.xz/368.+.5).r;
+          float lift=smoothstep(0.,.61,vRel.y);
+          float warm=.23*lift+sun*(.35+.48*shade);
+          vec3 lighting=mix(vec3(.51,.68,.89),vec3(1.,.98,.97),lift*.79+.21*shade);
+          diffuseColor.rgb*=lighting;
+          diffuseColor.rgb+=warm*vec3(.76,.39,.09)*smoothstep(.25,.78,diffuseColor.b);
+          diffuseColor.rgb+=vec3(.23,.081,.025)*sun*smoothstep(3.,43.,vRange);
+        `)
+    }
+    return m
+  }
+}
+const plantWind=`
+  uniform float treeRange;
+  uniform float windTime;
+  uniform vec3 subject;
+  uniform vec4 prey;
+  vec3 flex(vec3 v){
+    vec3 base=instanceMatrix[3].xyz;
+    vec3 p=(instanceMatrix*vec4(v,1.)).xyz;
+    float wind=sin(1.77*windTime+base.x*1.7+base.z*2.2);
+    v.x+=v.y*v.y*wind*.052;
+    float b=1.-smoothstep(.12,.76,length(base.xz-subject.xz));
+    float lean=b;
+    if(prey.w>0.){
+      vec3 sight=prey.xyz-cameraPosition;
+      vec3 centre=base+instanceMatrix[1].xyz*.52;
+      float t=clamp(dot(centre-cameraPosition,sight)/max(.01,dot(sight,sight)),0.,1.);
+      lean=max(lean,(1.-smoothstep(prey.w*.74,prey.w*1.66,length(centre-cameraPosition-t*sight)))*.99);
+    }
+    v.y*=1.-lean*.86;
+    v.z+=lean*.31*v.y;
+    return v;
+  }
+`

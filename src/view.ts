@@ -180,7 +180,7 @@ export class View {
     const a=h.quarry,spec=fauna[a.kind]
     this.land.prey.set(a.x,ground(a.x,a.z)+a.lift+spec.body*.53,a.z,
       (.34+.73*spec.body)*smooth(12,6,h.gap))
-    this.land.update(this.camera,this.wolf.group.position,this.angle)
+    this.land.update(this.camera,this.wolf.group.position,this.angle,this.elapsed)
     this.sky.update(h,this.wolf,this.actors,dt*h.timeScale,this.canvas.height)
     this.renderer.render(this.scene,this.camera)
   }

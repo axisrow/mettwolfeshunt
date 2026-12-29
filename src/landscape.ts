@@ -1,11 +1,12 @@
-import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
+import {graniteMaterial,outcrop} from './granite.ts'
+import {Foliage} from './foliage.ts'
+import {trunk,crown,shrub,farTree,snowSkirt,barkMaterial,deadfall,bare,understory} from './trees.ts'
 import * as T from 'three'
 import {maps} from './assets.ts'
 import {type Point, random, tau, mix, clamp, smooth, dist} from './math.ts'
 import {Forest, ground, ice, type Tree} from './terrain.ts'
 
-const two = Math.PI*2
-const sign = [-1,1]
+const instanceTint=new T.Color()
 const temp = new T.Object3D()
 export const sunDir = new T.Vector3(.023,.29,-1).normalize()
 export type Quality = 'low'|'medium'|'high'
@@ -49,207 +50,6 @@ function sky(){
   return sphere
 }
 
-type Data = {p:number[],uv:number[],c:number[],idx:number[]}
-function geometry(data:Data) {
-  const g=new T.BufferGeometry()
-  g.setAttribute('position',new T.Float32BufferAttribute(data.p,3))
-  g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2))
-  g.setAttribute('color',new T.Float32BufferAttribute(data.c,3))
-  g.setIndex(data.idx)
-  g.computeVertexNormals()
-  return g
-}
-function blank():Data{return {p:[],uv:[],c:[],idx:[]}}
-function strip(g:Data,n:number){
-  const k=g.p.length/3
-  for(let i=0;i<n;i++){
-    const j=k+2*i
-    g.idx.push(j,j+2,j+1,j+1,j+2,j+3)
-  }
-}
-function trunk(){
-  const data=blank()
-  const rnd=random(448)
-  const rings=[[0,.022],[.044,.016],[.31,.012],[.64,.008],[.94,.002]]
-  const section=11
-  for(const [j,[y,r]] of rings.entries())for(let i=0;i<=section;i++){
-    const a=two*i/section
-    const radius=r*(1+.064*Math.sin(a*6))
-    data.p.push(radius*Math.cos(a)-y*y*.011,y,radius*Math.sin(a))
-    const color=(.52+rnd()*.42)*mix(1,.54,y)
-    data.c.push(color,color,color*1.12)
-    data.uv.push(i/section,y*6.4)
-    if(i===section||j===rings.length-1)continue
-    const k=j*(section+1)+i
-    data.idx.push(k,k+section+1,k+1,k+1,k+section+1,k+section+2)
-  }
-  return geometry(data)
-}
-function crown(type:number){
-  const rnd=random(17*type+137)
-  const g=blank()
-  const count=type===1?12:17
-  for(let j=0;j<count;j++){
-    const frac=j/count
-    const y=.046+.965*frac
-    const tiers=Math.ceil(9.4-frac*3+2*rnd())
-    for(let i=0;i<tiers;i++){
-      const a=i/tiers*tau+j*1.67+rnd()*.43
-      const x=Math.cos(a),z=Math.sin(a)
-      const length=(type===1?.168:type===2?.193:.206)*(.45+.56*rnd())*Math.pow(1-frac,.67)
-      const low=y+(rnd()-.5)*(.064-.038*frac)
-      const drop=length*(.21+.53*rnd()-.25*frac**5)
-      const dense=type===2||rnd()<(type===1?.39:.67)
-      const shade=(.58+.51*rnd())*(.62+.52*frac)
-      const sway=length*(rnd()-.5)*.45
-      const bend=length*rnd()*.1
-      for(const flat of [false,true]){
-        if(flat && !dense && frac<.86)continue
-        strip(g,3)
-        for(let l=0;l<=3;l++){
-          const u=l/3
-          const t=length*u
-          for(const k of sign){
-            const width=k*length*(flat?.192:.21)
-            const right=flat?width:width*.22
-            const dy=flat?width*.29+.002:width
-            g.p.push(x*t-z*(right+sway*u*u)-y*y*.011,low+dy-drop*u-Math.sin(u*3.14)*bend,z*t+x*(right+sway*u*u))
-            g.uv.push(u,dense?(k<0?.444:.99):(k<0?.012:.422))
-            const c=shade*(.46+.64*u)*(k>0?1:.73)
-            g.c.push(c*.92,c,c*1.15)
-          }
-        }
-      }
-    }
-  }
-  // Use the narrow branch, rising up from the trunk at the tip.
-  for(let j=0;j<7;j++){
-    const a=j*2.39
-    strip(g,1)
-    for(const u of [0,1])for(const k of sign){
-      const w=k*(.014-u*.006)
-      const reach=.029*(1-j/7)*u
-      g.p.push(Math.cos(a)*w+Math.sin(a)*reach-.011,.876+j*.009+.069*u,
-               Math.sin(a)*w-Math.cos(a)*reach)
-      g.uv.push(u,k>0?.417:.023)
-      g.c.push(.91,.952,.99)
-    }
-  }
-  return geometry(g)
-}
-
-function shrub(type:number){
-  const g=blank()
-  for(let i=0;i<3;i++){
-    const a=i*1.047
-    strip(g,1)
-    for(let j=0;j<2;j++)for(const k of sign){
-      const offset=j*.11
-      g.p.push(k*.52*Math.cos(a)+offset*Math.sin(a),j,k*.52*Math.sin(a)-offset*Math.cos(a))
-      g.uv.push((type%2+(k<0?.006:.994))/2,1-(Math.floor(type/2)+(j===0?.997:.009))/2)
-      const tint=mix(.41,1.02,j)
-      g.c.push(.92*tint,tint,tint*1.08)
-    }
-  }
-  return geometry(g)
-}
-function farTree(type:number){
-  const g=blank()
-  strip(g,1)
-  for(const j of [0,1])for(const k of sign){
-    g.p.push(k*(type===2?.199:.175),j,0)
-    const u=[[.001,.354],[.357,.68],[.687,.999]][type]
-    g.uv.push(u[Number(k>0)],j*(type===2?.851:1))
-    const tint=.58+.44*j
-    g.c.push(tint*.82,tint*.96,tint*1.12)
-  }
-  return geometry(g)
-}
-function rocks(seed:number,lite=false){
-  const src=new T.IcosahedronGeometry(1,lite?1:4)
-  const v=src.getAttribute('position'),d=blank()
-  for(let i=0;i<v.count;i++){
-    let x=v.getX(i),y=v.getY(i),z=v.getZ(i)
-    const n=Math.sin(9*x+6*z-1.6*y+seed)*Math.sin(7*y-4*x)*.125+Math.sin(7*z+5*y)*.085
-    const snow=smooth(.15,.43,y-n-.15*x+.1*z)
-    const round=1+n*(1-.55*snow)
-    d.p.push(x*round,y*round+.037+snow*.11,z*round*.82)
-    d.uv.push(.7*x+.236*z,.84*y-.132*z)
-    d.c.push(snow,n+.4,0)
-  }
-  const geo=geometry(d)
-  geo.setIndex(null)
-  geo.deleteAttribute("normal")
-  const smoothGeo=mergeVertices(geo,.0001)
-  smoothGeo.computeVertexNormals()
-  return smoothGeo
-}
-function rockMaterial(){
-  const mat=new T.MeshLambertMaterial({map:maps.bark,vertexColors:true})
-  mat.onBeforeCompile=s=>{
-    s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`
-      vec3 stone=vec3(.64,.74,.87)*dot(diffuseColor.rgb,vec3(.32,.44,.24));
-      diffuseColor.rgb=mix(stone,vec3(.87,.914,.99),vColor.r);
-    `)
-  }
-  return mat
-}
-
-function layer(map:T.Texture,cutout:number,shadow:T.Texture,subject:T.Vector3,prey:T.Vector4) {
-  const m=new T.MeshBasicMaterial({map,vertexColors:true,side:T.DoubleSide,alphaTest:cutout})
-  m.onBeforeCompile=shader=>{
-    shader.uniforms.treeShade={value:shadow}
-    shader.uniforms.subject={value:subject}
-    shader.uniforms.prey={value:prey}
-    const decl='varying float vRange; varying vec3 vWorld; varying vec3 vRel;\n'
-    shader.vertexShader=decl+shader.vertexShader.replace('#include <project_vertex>',`
-      #include <project_vertex>
-      vRange=length(mvPosition.xyz);
-      vWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
-      vRel=position;
-    `)
-    shader.fragmentShader=decl+'uniform sampler2D treeShade; uniform vec3 subject; uniform vec4 prey;\n'+shader.fragmentShader
-      .replace('#include <alphatest_fragment>',`
-        #include <alphatest_fragment>
-        if (vRange<6.8 || (prey.w>0. && vRange<17.)) {
-          // Cut a soft corridor only where a branch or bush passes between
-          // the camera and the animal. Leave the rest of the crown in place.
-          vec3 ray=subject-cameraPosition;
-          float p=clamp(dot(vWorld-cameraPosition,ray)/dot(ray,ray),0.,1.);
-          float radial=length(vWorld-cameraPosition-p*ray);
-          float cover=smoothstep(.45+.40*p,.67+.53*p,radial)*smoothstep(.57,1.42,vRange);
-          if(prey.w>0.){
-            vec3 sight=prey.xyz-cameraPosition;
-            float t=clamp(dot(vWorld-cameraPosition,sight)/max(.01,dot(sight,sight)),0.,1.);
-            float radius=prey.w*(.53+.47*t);
-            float edge=length(vWorld-cameraPosition-t*sight);
-            cover=min(cover,smoothstep(radius*.64,radius,edge));
-          }
-          float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
-          // Keep the solid centre of a young spruce visible when the
-          // quarry is behind it. Only soften the outer, flexible needles.
-          if (vRel.y>.01 && abs(vRel.x)<.55 && vRel.y<1.01 && vRange>1.3) {
-            #ifdef SAPLING
-              cover=max(cover,.81);
-            #endif
-          }
-          if (cover<=noise) discard;
-        }
-        vec3 dir=normalize(vWorld-cameraPosition);
-        float back=max(0.,dot(dir, normalize(vec3(.023,.108,-1.))));
-        float sun=pow(back,29.);
-        float shade=texture2D(treeShade,vWorld.xz/368.+.5).r;
-        float lift=smoothstep(0.,.61,vRel.y);
-        float warm=.23*lift+sun*(.35+.48*shade);
-        vec3 lighting=mix(vec3(.51,.68,.89),vec3(1.,.98,.97),lift*.79+.21*shade);
-        diffuseColor.rgb*=lighting;
-        diffuseColor.rgb+=warm*vec3(.76,.39,.09)*smoothstep(.25,.78,diffuseColor.b);
-        diffuseColor.rgb+=vec3(.23,.081,.025)*sun*smoothstep(3.,43.,vRange);
-      `)
-  }
-  return m
-}
-
 class Batch {
   mesh:T.InstancedMesh
   constructor(scene:T.Scene,g:T.BufferGeometry,m:T.Material,n:number){
@@ -259,21 +59,26 @@ class Batch {
     this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(this.mesh)
   }
-  add(x:number,y:number,z:number,rot:number,w:number,h:number,light:number){
+  add(x:number,y:number,z:number,rot:number,w:number,h:number,light:number,slope=0){
     const mesh=this.mesh
     if(mesh.count>=mesh.instanceMatrix.count)return
     temp.position.set(x,y,z)
     temp.scale.set(w,h,w)
-    temp.rotation.y=rot
+    temp.rotation.set(0,rot,slope,"YXZ")
     temp.updateMatrix()
     mesh.setMatrixAt(mesh.count,temp.matrix)
-    mesh.setColorAt(mesh.count,new T.Color(light*.94,light,light*1.065))
+    mesh.setColorAt(mesh.count,instanceTint.setRGB(light*.94,light,light*1.065))
     mesh.count++
   }
   flush(){
     this.mesh.visible=this.mesh.count>0
-    this.mesh.instanceMatrix.needsUpdate=true
-    if(this.mesh.instanceColor)this.mesh.instanceColor.needsUpdate=true
+    if(!this.mesh.visible)return
+    for(const attr of [this.mesh.instanceMatrix,this.mesh.instanceColor]){
+      if(!attr)continue
+      attr.clearUpdateRanges()
+      attr.addUpdateRange(0,this.mesh.count*attr.itemSize)
+      attr.needsUpdate=true
+    }
   }
 }
 
@@ -391,8 +196,9 @@ function snowPatch(x:number,z:number,count:number){
 
 export class Landscape {
   sky=sky()
-  subject=new T.Vector3()
-  prey=new T.Vector4(0,0,0,0)
+  wind=new Foliage()
+  subject=this.wind.subject
+  prey=this.wind.prey
   sun=new T.DirectionalLight(0xffce88,2.38)
   forest:Forest
   detailed:Batch[]=[]
@@ -400,11 +206,21 @@ export class Landscape {
   distant:Batch[]=[]
   stones:Batch[]=[]
   trunk:Batch
+  skirt:Batch
+  thicket:Batch[]=[]
+  dead:Batch
+  snag:Batch
+  broken:Batch
+  stumpSnow:Batch
+  sapling:Batch
+  young:Batch
+  gravel:Batch
+  batches:Batch[]
   fullRock:T.BufferGeometry[]=[]
   basicRock:T.BufferGeometry[]=[]
   fullMat:T.Material
   fullSnow:T.Material
-  basicMat=rockMaterial()
+  basicMat=graniteMaterial(true)
   basicSnow:T.Material
   settings:Quality
   last=new T.Vector3(0,0,900)
@@ -442,37 +258,57 @@ export class Landscape {
       const light=snowPatch(pt.x,pt.z,9)
       this.terrain.push({mesh,coarse,light,pt})
     }
-    const bark=new T.MeshLambertMaterial({map:maps.bark,vertexColors:true})
-    const spruce=layer(maps.spruce,.34,shade,this.subject,this.prey)
-    const branch=layer(maps.branch,.55,shade,this.subject,this.prey)
-    const brush=layer(maps.brush,.33,shade,this.subject,this.prey)
-    const sapling=layer(maps.brush,.33,shade,this.subject,this.prey)
-    sapling.defines={SAPLING:1}
-    const rock=this.fullMat=rockMaterial()
+    const bark=barkMaterial()
+    const spruce=this.wind.layer(maps.spruce,.12,shade,'far')
+    const branch=this.wind.layer(maps.branch,.28,shade,'crown')
+    const brush=this.wind.layer(maps.brush,.15,shade,'grass')
+    const sapling=this.wind.layer(maps.brush,.21,shade,'spruce')
+    const twigs=this.wind.layer(maps.branch,.31,shade,'near')
+    const stems=this.wind.brush()
+    const bank=new T.MeshStandardMaterial({map:maps.snow,roughness:.92,vertexColors:true})
+    const skirt=snowSkirt()
+    this.skirt=new Batch(scene,skirt,bank,300)
+    this.broken=new Batch(scene,trunk(true),bark,94)
+    this.stumpSnow=new Batch(scene,skirt,bank,94)
+    this.dead=new Batch(scene,deadfall(),bark,120)
+    this.snag=new Batch(scene,bare(),bark,90)
+    for(let i=0;i<3;i++)this.thicket.push(new Batch(scene,understory(i),stems,550))
+    this.sapling=new Batch(scene,crown(1),twigs,72)
+    this.young=new Batch(scene,trunk(),bark,72)
+    const rock=this.fullMat=graniteMaterial()
     this.trunk=new Batch(scene,trunk(),bark,400)
     for(let i=0;i<3;i++){
       this.detailed.push(new Batch(scene,crown(i),branch,140))
       this.distant.push(new Batch(scene,farTree(i),spruce,700))
-      this.basicRock.push(rocks(i*2,true))
-      this.fullRock.push(rocks(i*2))
+    }
+    for(let i=0;i<6;i++){
+      this.basicRock.push(outcrop(i,true))
+      this.fullRock.push(outcrop(i))
       this.stones.push(new Batch(scene,this.fullRock[i],rock,220))
     }
+    this.gravel=new Batch(scene,this.basicRock[4],rock,362)
     for(let i=0;i<4;i++){
       this.bushes.push(new Batch(scene,shrub(i),i===2?sapling:brush,760))
     }
+    this.batches=[...this.detailed,...this.distant,...this.bushes,...this.stones,...this.thicket,
+      this.trunk,this.skirt,this.snag,this.dead,this.broken,this.stumpSnow,this.sapling,this.young,this.gravel]
+    for(const b of [this.trunk,this.skirt,this.snag,this.dead,this.broken,this.stumpSnow,this.young,this.gravel,...this.stones,...this.thicket]){
+      b.mesh.receiveShadow=true
+    }
   }
-  update(cam:T.PerspectiveCamera,focus:T.Vector3,angle:number){
+  update(cam:T.PerspectiveCamera,focus:T.Vector3,angle:number,time:number){
     const low=this.settings==='low',mid=this.settings==='medium'
+    this.wind.clock.value=time
     this.subject.set(focus.x,focus.y+.56,focus.z)
     this.sky.position.copy(cam.position)
     this.sun.castShadow=!low
     this.sun.position.copy(focus).addScaledVector(sunDir,39)
     this.sun.target.position.copy(focus)
     this.sun.target.updateMatrixWorld()
-    if(this.last.distanceToSquared(cam.position)<.68 && Math.abs(angle-this.lastAngle)<.11)return
+    if(this.last.distanceToSquared(cam.position)<.29 && Math.abs(angle-this.lastAngle)<.074)return
     this.last.copy(cam.position)
     this.lastAngle=angle
-    for(const b of [...this.detailed,...this.distant,...this.bushes,...this.stones,this.trunk])b.mesh.count=0
+    for(const b of this.batches)b.mesh.count=0
     for(const p of this.terrain){
       const d=dist(p.pt,focus)
       p.mesh.material=low?this.basicSnow:this.fullSnow
@@ -492,31 +328,91 @@ export class Landscape {
     const cx=cam.position.x,cz=cam.position.z
     const behind=(x:number,z:number,d:number,r:number)=> (x-cx)*fwd.x+(z-cz)*fwd.z < d*.29-r
     const length=low?63:mid?109:131
-    const detail=low?10:mid?19:31
+    const detail=this.wind.detail.value=low?9:mid?21:34
+    const radius=low?13:mid?23:34
     for(const p of this.forest.trees){
       const {x,z,h,type}=p
       const d=Math.hypot(x-cx,z-cz)
       if(d>length||behind(x,z,d,7))continue
       const y=ground(x,z)
       const dir=Math.atan2(cx-x,cz-z)
-      if(d<detail){
+      const bare=p.rot>5.85&&h>6
+      const light=.94+.15*Math.cos(p.rot*3)
+      if(d<detail+5||bare&&d<60){
         const h0=p.high
-        this.detailed[type].add(x,y+h*h0,z,p.rot,h,h*(1-h0),.9)
-        this.trunk.add(x,y-.22,z,p.rot,h,h+.2,1.06)
-      }else{
-        this.distant[type].add(x,y-.28,z,dir,h,h, .91+.16*Math.cos(p.rot))
+        if(bare)this.snag.add(x,y,z,p.rot,h,h,1)
+        else this.detailed[type].add(x,y+h*h0,z,p.rot,h,h*(1-h0),light)
+        this.trunk.add(x,y-.22,z,p.rot,h,h+.2,1.14)
+      }
+      if(!bare && d>detail-5)this.distant[type].add(x,y-.19,z,dir,h,h,light)
+      if(d>radius)continue
+      const reach=.34+h*.056
+      this.skirt.add(x,y,z,p.rot,reach,.56+h*.068,1)
+      if(low)continue
+      const a=p.rot
+      if(a>3.32||type===1){
+        const rx=1.42*Math.cos(a),rz=-1.42*Math.sin(a)
+        const xx=x+rx,zz=z+rz
+        // Short pieces of fallen wood are low enough to step across.
+        if(ice(xx,zz)>.25){
+          const roll=Math.atan2(ground(xx+rx*.5,zz+rz*.5)-ground(xx-rx*.5,zz-rz*.5),1.42)
+          this.dead.add(xx,ground(xx,zz)-.055,zz,a,1.19+h*.067,1.17+h*.064,.86,roll)
+        }
+      }
+      for(let j=0;j<3;j++){
+        const aa=a*3.1+2.18*j, r=reach*(.62+Math.sin(aa)*.12+.29*j)
+        const xx=x+r*Math.sin(aa),zz=z+r*Math.cos(aa)
+        if(ice(xx,zz)<.15)continue
+        const height=.18+.115*Math.sin(aa*7)+.095*j
+        this.thicket[0].add(xx,ground(xx,zz)-.043,zz,aa,height*1.35,height,.9)
       }
     }
     for(let i=0;i<this.forest.rocks.length;i++){
       const p=this.forest.rocks[i],d=dist(p,cam.position)
-      if(d>(low?24:55)||behind(p.x,p.z,d,4))continue
-      this.stones[i%3].add(p.x,ground(p.x,p.z)-.04,p.z,p.rot,p.r,p.h,1)
+      if(d>(low?24:58)||behind(p.x,p.z,d,4))continue
+      const {x,z,h,r,rot}=p
+      const y=ground(x,z)
+      const stump=r<.59&&h>r*.94&&i%4===0
+      if(!stump)this.stones[i%6].add(x,y-.025,z,rot,r,h+.025,.98+.11*Math.cos(rot))
+      else{
+        this.broken.add(x,y-.06,z,rot,r,h+.068,1)
+        this.stumpSnow.add(x,y+.794*h,z,rot,r*.86,h*1.54,1)
+      }
+      if(low||d>radius)continue
+      this.skirt.add(x,y-.016,z,rot,r*1.69,.75+r*.55,1)
+      if(r<.38||stump)continue
+      const n=2+Math.floor(r*3.6)
+      for(let j=0;j<n;j++){
+        const a=p.rot*4+j*.79,off=r*(1.+.39*Math.sin(7.23*a))+.127
+        const xx=x+off*Math.cos(a),zz=z+off*Math.sin(a)
+        const size=.056+.16*(.53+.47*Math.cos(14*a))
+        this.gravel.add(xx,ground(xx,zz)-.035,zz,a,size,size*.71,.92)
+        if(j===0||j===2)this.thicket[0].add(xx,ground(xx,zz)-.03,zz,a,.31,.32+size*.7,1.22)
+      }
     }
     for(let i=0;i<4;i++)for(const p of this.forest.plants[i]){
       const d=dist(p,cam.position)
       if(d>(low?16:mid?25:38)||behind(p.x,p.z,d,2))continue
-      this.bushes[i].add(p.x,ground(p.x,p.z)-.057,p.z,p.rot,p.width,p.h,1)
+      const {x,z,h,rot,width}=p,y=ground(x,z)
+      const shade=.97+.22*Math.sin(rot*5)
+      if(i===2){
+        if(!low&&d<(mid?12:21)){
+          this.sapling.add(x,y+.083,z,rot,width*1.97,h-.045,shade)
+          this.young.add(x,y-.03,z,rot,width*1.37,h,shade)
+        }else this.bushes[i].add(x,y-.057,z,rot,width,h,shade)
+      }else if(!low&&d<radius&&(i===0?rot<3.19:rot<5.14)){
+        const k=i===0||rot<1.46?0:i===1?1:2
+        this.thicket[k].add(x,y-.03,z,rot,width,h*(i===0?1:.91),shade)
+        if(k>0)for(let j=0;j<2;j++){
+          const a=rot+j*2.237
+          const xx=x+width*.62*Math.cos(a),zz=z+width*.62*Math.sin(a)
+          this.thicket[0].add(xx,ground(xx,zz)-.038,zz,a,h*.62,h*(.42+.22*j),shade)
+        }
+      }else{
+        const s=(.82+.19*Math.cos(rot*5))*(i===0?1.07:.86)
+        this.bushes[i].add(x,y-.047,z,rot,width*s,h*s,shade)
+      }
     }
-    for(const b of [...this.detailed,...this.distant,...this.bushes,...this.stones,this.trunk])b.flush()
+    for(const b of this.batches)b.flush()
   }
 }

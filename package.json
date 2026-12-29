@@ -15,7 +15,8 @@
     "check:web": "node checks/web.mjs",
     "check:motion": "node checks/studio.mjs",
     "studio": "node tools/studio.mjs",
-    "poses": "node tools/poses.mjs"
+    "poses": "node tools/poses.mjs",
+    "check:visual": "node checks/visual.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^6.0.0",

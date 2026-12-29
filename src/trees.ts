@@ -1,0 +1,332 @@
+import * as T from 'three'
+import {maps} from './assets.ts'
+import {random, tau, mix, smooth} from './math.ts'
+
+const two=tau,sign=[-1,1]
+type Data = {p:number[],uv:number[],c:number[],idx:number[]}
+function geometry(data:Data) {
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(data.p,3))
+  g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2))
+  g.setAttribute('color',new T.Float32BufferAttribute(data.c,3))
+  g.setIndex(data.idx)
+  g.computeVertexNormals()
+  return g
+}
+function blank():Data{return {p:[],uv:[],c:[],idx:[]}}
+function strip(g:Data,n:number){
+  const k=g.p.length/3
+  for(let i=0;i<n;i++){
+    const j=k+2*i
+    g.idx.push(j,j+2,j+1,j+1,j+2,j+3)
+  }
+}
+function join(data:Data,first:number,j:number,i:number,n:number){
+  const k=first+j*(n+1)+i
+  data.idx.push(k,k+n+1,k+1,k+1,k+n+1,k+n+2)
+}
+type XYZ = [number,number,number]
+// Tapered sticks for broken limbs, saplings and dead wood. Orthogonal
+// sections avoid a crossed-card silhouette when viewed down the branch.
+function stick(data:Data,a:XYZ,b:XYZ,base:number,tip:number,col:XYZ,segments=4,repeat=1){
+  const origin=new T.Vector3(...a),end=new T.Vector3(...b)
+  const dir=end.clone().sub(origin).normalize()
+  const u=new T.Vector3(0,0,1)
+  if(Math.abs(dir.z)>.9)u.set(1,0,0)
+  u.cross(dir).normalize()
+  const v=u.clone().cross(dir)
+  const first=data.p.length/3,pt=new T.Vector3()
+  for(let j=0;j<=1;j++){
+    const r=j?tip:base
+    for(let i=0;i<=segments;i++){
+      const angle=i*tau/segments
+      pt.copy(j?end:origin).addScaledVector(u,r*Math.cos(angle)).addScaledVector(v,r*Math.sin(angle))
+      const frost=1+.39*Math.max(0,(pt.y-(j?end:origin).y)/r)
+      data.p.push(pt.x,pt.y,pt.z)
+      data.uv.push(i/segments,j*repeat)
+      data.c.push(col[0]*frost,col[1]*frost,col[2]*frost)
+      if(!j&&i<segments)join(data,first,0,i,segments)
+    }
+  }
+  for(let i=1;i<segments-1;i++){
+    const k=first+segments+1
+    data.idx.push(k,k+i+1,k+i)
+  }
+}
+export function trunk(broken=false){
+  const data=blank()
+  const rnd=random(448)
+  const rings=broken?[[0,1.14],[.28,.88],[.74,.61],[.82,.59],[.83,.43],[.78,0]]:
+    [[-.04,.029],[.016,.023],[.042,.018],[.078,.0156],[.164,.0135],[.31,.012],[.64,.008],[.955,.001]]
+  const section=broken?17:15
+  for(const [j,[y,r]] of rings.entries())for(let i=0;i<=section;i++){
+    const a=two*i/section
+    const radius=r*(1+(.05+.18*smooth(.063,0,y))*Math.sin(5*a+.7)+.043*Math.cos(8*a))
+    const y0=y+(broken&&j>1?.117*Math.sin(a*7)+.08*Math.sin(a*4):0)
+    data.p.push(radius*Math.cos(a)-y*y*.011,y0,radius*Math.sin(a))
+    const color=(.71+rnd()*.48)*mix(1,.51,y)*mix(.56,1,smooth(.012,.06,y))
+    if(broken&&j>3)data.c.push(2.4,1.78,1.26)
+    else data.c.push(color,color,color*1.1)
+    data.uv.push(i/section,y*(broken?.61:7.7))
+    if(i===section||j===rings.length-1)continue
+    join(data,0,j,i,section)
+  }
+  if(!broken)for(let j=0;j<21;j++){
+    const a=j*2.39
+    const y=.09+j*.018+rnd()*.05
+    const len=.02+.072*rnd()**2
+    const tip:XYZ=[Math.cos(a)*len,y+len*(rnd()-.58),Math.sin(a)*len]
+    stick(data,[-y*y*.011,y,0],tip,.003+rnd()*.002,.0012,[.91,.86,.81])
+    if(len>.044)stick(data,[tip[0]*.63,mix(y,tip[1],.63),tip[2]*.63],
+      [tip[0]*.78-.013,tip[1]+.016,tip[2]*.88],.0018,.00038,[.64,.69,.74])
+  }
+  return geometry(data)
+}
+export function snowSkirt(){
+  const data=blank()
+  const section=21
+  const rim=[[.11,.04],[.19,.119],[.26,.124],[.36,.091],[.59,.04],[.84,-.032],[1.08,-.28]]
+  for(const [j,[r,y]] of rim.entries())for(let i=0;i<=section;i++){
+    const a=tau*i/section
+    const swell=Math.sin(5*a-.61)*.12+Math.sin(3*a)*.145+Math.cos(a)*.11
+    const radius=r*(1+swell*.96)
+    const py=y*(1+1.12*swell+.27*Math.sin(a+.53)+.086*Math.sin(a*8+j*.8))
+    const x=radius*Math.cos(a),z=radius*Math.sin(a)
+    data.p.push(x,py,z)
+    const ao=mix(.37,1,smooth(.14,.41,r))
+    data.c.push(.91*ao,.962*ao,ao)
+    data.uv.push(x*.33,z*.33)
+    const k=j*(section+1)+i
+    if(i<section&&j<rim.length-1)data.idx.push(k,k+1,k+section+1,k+1,k+section+2,k+section+1)
+  }
+  return geometry(data)
+}
+export function barkMaterial(){
+  const mat=new T.MeshStandardMaterial({map:maps.bark,bumpMap:maps.bark,bumpScale:.009,roughness:.92,vertexColors:true})
+  mat.onBeforeCompile=s=>{
+    s.vertexShader='varying vec3 localBark;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      localBark=position;
+    `)
+    s.fragmentShader='varying vec3 localBark;\n'+s.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      float crag=texture2D(map,vMapUv*1.71+vec2(.21,.368)).g;
+      float dust=smoothstep(.096,.218,crag+diffuseColor.g*.36);
+      float side=smoothstep(-.018,.021,localBark.x);
+      float foot=1.-smoothstep(.0,.11,localBark.y);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.69,.792,.9),dust*(.055+.42*side+.57*foot));
+    `)
+  }
+  return mat
+}
+export function crown(type:number){
+  const rnd=random(17*type+137)
+  const g=blank()
+  const count=type===1?13:17
+  for(let j=0;j<count;j++){
+    const frac=j/count
+    const y=.063+.936*frac
+    const tiers=Math.ceil(8.7-frac*3+2*rnd())
+    for(let i=0;i<tiers;i++){
+      const a=i/tiers*tau+j*1.67+rnd()*.43
+      const x=Math.cos(a),z=Math.sin(a)
+      const length=(type===1?.168:type===2?.193:.206)*(.45+.56*rnd())*Math.pow(1-frac,.67)
+      const low=y+(rnd()-.5)*(.088-.067*frac)
+      const drop=length*(.14+.59*rnd()-.35*frac**5)
+      const dense=type===2||rnd()<(type===1?.39:.67)
+      const shade=(.58+.51*rnd())*(.62+.52*frac)
+      const sway=length*(rnd()-.5)*.61
+      const bend=length*rnd()*.18
+      for(const flat of [false,true]){
+        if(flat && !dense && frac<.86)continue
+        strip(g,3)
+        for(let l=0;l<=3;l++){
+          const u=l/3
+          const t=length*u
+          for(const k of sign){
+            const width=k*length*(flat?.195:.214)*(1-.18*u*u)
+            const right=flat?width:width*.16
+            const dy=flat?width*.18+.004:width
+            g.p.push(x*t-z*(right+sway*u*u)-y*y*.011,low+dy-drop*u-Math.sin(u*3.14)*bend,z*t+x*(right+sway*u*u))
+            g.uv.push(u,dense?(k<0?.444:.99):(k<0?.012:.422))
+            const c=shade*(.46+.64*u)*(k>0?1:.69)
+            g.c.push(c*.92,c,c*1.15)
+          }
+        }
+      }
+      // Separate sprays hang below a main bough, like needles heavy with
+      // powder. Attach to the same curved centreline as the top layers.
+      if(frac<.7&&dense&&length>.088){
+        for(const f of sign){
+          const at=.34+.31*rnd(),extent=length*(.19+.23*rnd())
+          const r0=sway*at*at,l0=length*at,depth=extent*(.39+rnd()*.52)
+          const root=low-drop*at-Math.sin(at*3.14)*bend
+          strip(g,2)
+          for(let l=0;l<=2;l++)for(const k of sign){
+            const u=l*.5, t=l0+extent*.69*u
+            const right=r0+f*extent*(u*.79+k*.05)
+            g.p.push(x*t-z*right-y*y*.011,root-u*depth+extent*k*(.19-u*.05),z*t+x*right)
+            g.uv.push(u,k>0?.418:.018)
+            const c=shade*(.55+.42*u)*(k>0?1:.72)
+            g.c.push(c*.92,c,c*1.1)
+          }
+        }
+      }
+    }
+  }
+  // Use the narrow branch, rising up from the trunk at the tip.
+  for(let j=0;j<7;j++){
+    const a=j*2.39
+    strip(g,1)
+    for(const u of [0,1])for(const k of sign){
+      const w=k*(.014-u*.006)
+      const reach=.029*(1-j/7)*u
+      g.p.push(Math.cos(a)*w+Math.sin(a)*reach-.011,.876+j*.009+.069*u,
+               Math.sin(a)*w-Math.cos(a)*reach)
+      g.uv.push(u,k>0?.417:.023)
+      g.c.push(.91,.952,.99)
+    }
+  }
+  return geometry(g)
+}
+
+export function shrub(type:number){
+  const g=blank()
+  for(let i=0;i<3;i++){
+    const a=i*1.047
+    strip(g,1)
+    for(let j=0;j<2;j++)for(const k of sign){
+      const offset=j*.11
+      g.p.push(k*.52*Math.cos(a)+offset*Math.sin(a),j,k*.52*Math.sin(a)-offset*Math.cos(a))
+      g.uv.push((type%2+(k<0?.006:.994))/2,1-(Math.floor(type/2)+(j===0?.997:.009))/2)
+      const tint=mix(.41,1.02,j)
+      g.c.push(.92*tint,tint,tint*1.08)
+    }
+  }
+  return geometry(g)
+}
+export function farTree(type:number){
+  const g=blank()
+  strip(g,1)
+  for(const j of [0,1])for(const k of sign){
+    g.p.push(k*(type===2?.199:.175),j,0)
+    const u=[[.001,.354],[.357,.68],[.687,.999]][type]
+    g.uv.push(u[Number(k>0)],j*(type===2?.851:1))
+    const tint=.58+.44*j
+    g.c.push(tint*.82,tint*.96,tint*1.12)
+  }
+  return geometry(g)
+}
+
+// Tussocks have an inclined centre with slumped outer blades and a few thin
+// tall seed heads. Shrubs are deciduous dogwood and willow, with bare forks.
+export function understory(kind:number){
+  const g=blank(),rnd=random(5549+17*kind)
+  if(kind===0){
+    for(let i=0;i<37;i++){
+      const a=i*2.399
+      const x=Math.cos(a),z=Math.sin(a)
+      const lean=.12+.62*rnd()
+      const origin=lean*rnd()*.41
+      const tall=(1.34-.82*lean)*(.47+.53*rnd())
+      const shade=(.56+.79*rnd())*(.91+.14*lean)
+      strip(g,4)
+      for(let j=0;j<=4;j++){
+        const s=j*.25,y=-.084+tall*s-.64*lean*s*s*s
+        const reach=origin+lean*(s*s*.67+s*.22)
+        for(const k of sign){
+          const w=(.012-.009*s)*k
+          g.p.push(x*reach-z*w+.14*s*s,y,z*reach+x*w)
+          g.uv.push(s,k)
+          const b=(.47+.61*s)*shade
+          g.c.push(.63*b,.413*b,.198*b)
+        }
+      }
+      if(tall>.8){
+        const r=origin+.89*lean,y=-.084+tall-lean*.64
+        const tip:XYZ=[x*r+.14,y,z*r]
+        const base:XYZ=[tip[0]-.05*x-.04,y-.145+.28*lean,tip[2]-.09*z]
+        stick(g,base,tip,.02,.006,[.77,.61,.41],3)
+      }
+    }
+  }else{
+    const red=kind===1
+    for(let i=0;i<(red?6:9);i++){
+      const a=tau*rnd()
+      const dx=Math.cos(a),dz=Math.sin(a)
+      let origin:XYZ=[dx*.106,-.19,dz*.106]
+      const tilt=rnd()*.41+.14,span=.43+.72*rnd()-.25*tilt
+      const hue=.61+.83*rnd()
+      const tone:XYZ=red?[.229*hue,.078*hue,.052*hue]:[.186*hue,.123*hue,.084*hue]
+      for(let j=0;j<4;j++){
+        const s=(j+1)*.25
+        const reach=.122+tilt*s+.054*rnd()
+        const pt:XYZ=[dx*reach+rnd()*.069,span*s-.05,dz*reach-.071*rnd()]
+        stick(g,origin,pt,.017-.0039*j,.013-.0039*j,tone,3)
+        if(j>0){
+          const f=(j%2?1:-1)*(.13+.12*rnd())
+          const sub:XYZ=[origin[0]+dx*.085+dz*f,origin[1]+.131+.19*rnd(),origin[2]+dz*.085-dx*f]
+          stick(g,origin,sub,.006,.0017,tone,3)
+          if(rnd()<.6){
+            const tip:XYZ=[sub[0]+dx*.061,sub[1]+.069,sub[2]+dz*.075]
+            stick(g,sub,tip,.0035,.001,tone,3)
+          }
+          if(!red&&rnd()<.29)stick(g,sub,[sub[0]+.026,sub[1]-.072,sub[2]+.057],.022,.008,[.54,.265,.073],3)
+          if(red&&rnd()<.23){
+            for(let k=0;k<4;k++){
+              const end:XYZ=[sub[0]+rnd()*.045,sub[1]+rnd()*.027,sub[2]+rnd()*.051]
+              stick(g,end,[end[0],end[1]-.028,end[2]],.016,.01,[.42,.022,.005],4)
+            }
+          }
+        }
+        origin=pt
+      }
+    }
+  }
+  return geometry(g)
+}
+
+// Snapped limbs lie mostly buried in drifts. Only the ends, the broken
+// lateral twigs and a narrow strip of bark interrupt the snow surface.
+export function deadfall(){
+  const g=blank()
+  const rnd=random(521)
+  const segments=8
+  const p:XYZ[]=[]
+  for(let i=0;i<=segments;i++){
+    const u=i/segments
+    p.push([u-.5,.014+.021*Math.sin(u*3.14),.027*Math.sin(u*6)])
+    if(i>0){
+      const r=.055-.005*i
+      stick(g,p[i-1],p[i],r+.005,r,[.69,.67,.67],7,.68)
+      if(i<2)continue
+      const s=i%2===0?1:-1
+      const end:XYZ=[p[i][0]+rnd()*.135,.065+.067*rnd(),p[i][2]+s*(.092+.101*rnd())]
+      stick(g,p[i],end,r*.46,.004,[.66,.63,.61])
+      if(rnd()<.46)stick(g,end,[end[0]+.046,.113,end[2]-.049],.006,.002,[.58,.51,.5],3)
+    }
+  }
+  return geometry(g)
+}
+
+export function bare(){
+  const g=blank(),rnd=random(23)
+  for(let j=0;j<56;j++){
+    const a=2.399*j
+    const x=Math.cos(a),z=Math.sin(a)
+    const v=j/56
+    const h=.14+.74*v
+    const reach=(.047+.079*rnd())*(1.-v*.73)
+    const from:XYZ=[-.011*h*h,h,0]
+    const end:XYZ=[from[0]+x*reach,h+reach*(rnd()-.58),z*reach]
+    stick(g,from,end,.0047-.003*v,.0007,[1.34,1.14,.91],4)
+    for(let f=0;f<3;f++){
+      const t=rnd()*.34+.39
+      const start:XYZ=[mix(from[0],end[0],t),mix(from[1],end[1],t),mix(from[2],end[2],t)]
+      const side=rnd()*.09-.045
+      const pt:XYZ=[start[0]+x*.03+z*side,start[1]-.034+rnd()*.061,start[2]+z*.03-x*side]
+      stick(g,start,pt,.0018,.00038,[1.39,1.26,.98],3)
+    }
+  }
+  return geometry(g)
+}
