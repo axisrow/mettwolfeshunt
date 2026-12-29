@@ -10,6 +10,7 @@
     "test": "node --test --test-isolation=none checks/*.test.mjs",
     "preview": "node tools/preview.mjs",
     "check": "node checks/browser.mjs",
+    "check:pursuit": "node checks/pursuit.mjs",
     "check:menu": "node checks/menu.mjs",
     "check:web": "node checks/web.mjs",
     "check:motion": "node checks/studio.mjs",
