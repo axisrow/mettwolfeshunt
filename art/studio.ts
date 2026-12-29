@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {Creature} from '../src/animal.ts'
-import {wolfActions,hareActions,sampleAction} from './clips.ts'
+import {actionsFor,sampleAction} from './clips.ts'
+import {species,fauna,pace,strides,type Species,type PreyKind} from '../src/fauna.ts'
 import {parent} from '../src/motion.ts'
 import {Hunt} from '../src/hunt.ts'
 import {Forest} from '../src/terrain.ts'
@@ -9,13 +10,15 @@ const byId=(id:string)=>document.getElementById(id)!
 const toggle=byId('play')
 const rate=byId('rate') as HTMLSelectElement
 const compare=byId('action') as HTMLSelectElement
-const pairMap=[[0,0,0],[0,1,1],[0,3,2],[0,4,4],[1,0,0]]
+const quarry=byId('animal') as HTMLSelectElement
+// Animal index, source action and game action.
+const pairMap=[[0,0,0],[0,1,1],[0,3,2],[0,4,4],[1,0,0],[2,0,0],[4,0,0]]
 let paired=false,progression=0
 const rigView={yaw:0,pitch:.076}
 let dirty=true
 const texture=new T.TextureLoader().load('data:image/png;base64,'+window.data.tex,()=>dirty=true)
 texture.colorSpace=T.SRGBColorSpace
-let active=true,showRig=false
+let active=true,showRig=false,showContact=false
 const forest=new Forest()
 const pending=prepareMaps()
 function skeleton(actor:Creature){
@@ -52,7 +55,7 @@ function playing(value:boolean){
   dirty=true
   toggle.textContent=active?'Пауза':'Смотреть'
 }
-function shadows(scene:T.Scene,actor:Creature,wolf:boolean){
+function shadows(scene:T.Scene,actor:Creature){
   const bitmap=document.createElement('canvas')
   bitmap.width=bitmap.height=128
   const g=bitmap.getContext('2d')!
@@ -63,26 +66,29 @@ function shadows(scene:T.Scene,actor:Creature,wolf:boolean){
   g.fillStyle=shade
   g.fillRect(0,0,128,128)
   const tex=new T.CanvasTexture(bitmap)
+  const world=new T.Vector3()
   const all=[0,15,20,24,28].map(j=>{
     const obj=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false}))
-    const size=wolf?1:.42
+    const size=actor.hare?.42:actor.size
     obj.rotation.x=-Math.PI*.5
     obj.scale.set((j?.21:.87)*size,(j?.37:1.75)*size,1)
     scene.add(obj)
     return (showGame:boolean)=>{
       obj.visible=showGame
       if(!showGame)return
-      const p=actor.bones[j].position
-      const h=(p.y+actor.group.position.y-actor.rest[j].y)/size
+      const p=world.setFromMatrixPosition(actor.bones[j].matrixWorld)
+      const h=(p.y-actor.rest[j].y)/size
       obj.position.set(j?p.x:0,-.001,j?p.z:0)
       obj.material.opacity=j?Math.max(0,1-7.5*h):.62
     }
   })
   return (showGame:boolean)=>all.forEach(fn=>fn(showGame))
 }
-function stage(wolf:boolean){
+function stage(kind:Species){
+  const wolf=kind==='wolf'
   let showGame=false
-  const raw=binary(wolf?'wolf':'hare')
+  const textured=kind==='hare'
+  const raw=kind!=='boar'?binary(kind):new ArrayBuffer(8)
   const [nv,nt]=new Uint32Array(raw,0,2)
   const indices=new Uint16Array(raw,8,nt*3)
   const at=8+nt*6
@@ -90,13 +96,13 @@ function stage(wolf:boolean){
   const positions=new Float32Array(nt*9)
   const visible=new T.BufferAttribute(positions,3)
   geo.setAttribute('position',visible)
-  if(wolf){
+  if(!textured){
     const src=new Float32Array(raw,at,nt*3),color=new Float32Array(nt*9)
     for(let i=0;i<nt*9;i++)color[i]=src[Math.floor(i/9)*3+i%3]
     geo.setAttribute('color',new T.BufferAttribute(color,3))
   }else geo.setAttribute('uv',new T.BufferAttribute(new Float32Array(raw,at,nt*6),2))
   const frames:Array<{n:number,data:Int16Array}>=[]
-  let cursor=at+nt*(wolf?12:24)
+  let cursor=at+nt*(textured?24:12)
   while(cursor<raw.byteLength){
     const n=new DataView(raw,cursor,4).getUint32(0,true)
     cursor+=4
@@ -106,7 +112,7 @@ function stage(wolf:boolean){
   }
   const scene=new T.Scene()
   const cam=new T.OrthographicCamera(-1,1,1,-1,.1,120)
-  const obj=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:wolf,map:wolf?null:texture,roughness:.92}))
+  const obj=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:!textured,map:textured?texture:null,roughness:.92}))
   obj.frustumCulled=false
   scene.add(obj)
   const light=new T.DirectionalLight(0xffefd4,2.38)
@@ -114,31 +120,32 @@ function stage(wolf:boolean){
   const back=new T.DirectionalLight(0xffdfae,2.33)
   back.position.set(-5,3,2)
   scene.add(light,back,new T.HemisphereLight(0xf6faff,0xd3e0ff,1.66))
-  const extent=wolf?6.85:29
+  const extent=textured?29:kind==='roe'?7.92:kind==='fox'?7.2:6.85
   scene.background=new T.Color(0x9fb8c8)
   const ground=new T.Mesh(new T.PlaneGeometry(200,200),new T.MeshBasicMaterial({color:0xc9dce6}))
   ground.rotation.x=-Math.PI*.5
-  ground.position.y=wolf?-.08:-.71
+  const floor=textured?-.71:kind==='roe'?-.12:-.08
+  ground.position.y=floor
   scene.add(ground)
   const line=new T.GridHelper(extent*4,40,0xb4c9d6,0xb4c9d6)
   line.position.y=ground.position.y+.01
   scene.add(line)
   const hunt=new Hunt(forest,5)
-  const actor=new Creature(!wolf)
+  const actor=new Creature(kind)
   const rig=skeleton(actor)
-  const shadow=shadows(scene,actor,wolf)
-  const other=wolf?new Creature(true):null
+  const shadow=shadows(scene,actor)
+  const extras:Partial<Record<PreyKind,Creature>>={}
   hunt.wolf.x=hunt.wolf.z=hunt.wolf.yaw=0
   hunt.hare.x=hunt.hare.z=hunt.hare.yaw=0
   scene.add(actor.group)
-  if(other)scene.add(other.group)
-  const actions=wolf?wolfActions:hareActions
+  const actions=actionsFor(kind)
+  const width={wolf:2.36,hare:.992,roe:2.21,fox:1.28,boar:1.82}[kind]
   const get=(id:number)=>showGame?{n:128,data:null}:frames[id]
   function mode(game:boolean){
     showGame=game
-    ground.position.y=showGame?-.003:wolf?-.08:-.71
+    ground.position.y=showGame?-.003:floor
     line.position.y=ground.position.y+(showGame?.001:.01)
-    line.scale.setScalar(showGame?(wolf?.37:.031):1)
+    line.scale.setScalar(showGame?width/extent:1)
     actor.group.visible=showGame
     obj.visible=!showGame
   }
@@ -147,13 +154,21 @@ function stage(wolf:boolean){
     const canvas=view.domElement
     const {n,data}=get(action)
     const t=phase*n
-    if(other)other.group.visible=showGame&&action===4
+    const extra=showGame&&wolf&&action===4
+    const selected=paired?'hare':quarry.value as PreyKind
+    if(extra&&!extras[selected]){
+      const m=extras[selected]=new Creature(selected)
+      scene.add(m.group)
+    }
+    const other=extra?extras[selected]:undefined
+    for(const a of Object.values(extras))a.group.visible=a===other
+    hunt.target=selected
     if(!data){
       sampleAction(hunt,actor,phase,action,other)
       rig()
     }else{
       const ta=Math.min(n-1,Math.floor(t)),f=t-ta
-      const fac=1/(wolf?7000:1800)
+      const fac=1/(textured?1800:7000)
       for(let i=0;i<indices.length;i++)for(let j=0;j<3;j++){
         const l=(ta*nv+indices[i])*3+j
         positions[i*3+j]=((1-f)*data[l]+f*data[l+nv*3])*fac
@@ -165,9 +180,10 @@ function stage(wolf:boolean){
     const w=canvas.clientWidth,h=canvas.clientHeight,pr=Math.min(devicePixelRatio,1.5)
     if(w>0 && (canvas.width!==Math.round(w*pr)||canvas.height!==Math.round(h*pr)))view.setSize(Math.round(w*pr),Math.round(h*pr),false)
     const jumping=action===(wolf?2:1)
-    target.y=wolf?(jumping?1.95:1.38):(jumping?7:5.8)
-    const scale=showGame?(wolf?2.36:.992):extent
-    if(showGame)target.y=wolf?.523:.218
+    target.y=textured?(jumping?7:5.8):kind==='roe'?1.97:jumping?1.95:1.38
+    const scale=showGame?(extra?selected==='hare'?2.50:3.26:width):extent
+    target.z=extra?(selected==='hare'?-.06:-.31):0
+    if(showGame)target.y={wolf:.523,hare:.218,roe:.577,boar:.406,fox:.258}[kind]
     const size=Math.max(scale,(!showGame&&jumping?.71:.54)*scale*w/h)
     cam.left=-(cam.right=size*.5)
     cam.bottom=-(cam.top=size*h/w*.5)
@@ -180,10 +196,42 @@ function stage(wolf:boolean){
   return {draw,mode,counts:(id:number)=>get(id).n/2,actions}
 }
 
-const originals=[
-  {name:'Волк',author:'Quaternius',source:'https://quaternius.com/packs/ultimateanimatedanimals.html'},
-  {name:'Кролик',author:'Čestmír Dammer',source:'https://opengameart.org/content/rabbit-0'}
-]
+function source(kind:Species){
+  if(kind==='hare')return {name:'Кролик',author:'Čestmír Dammer',source:'https://opengameart.org/content/rabbit-0'}
+  const name=kind==='roe'?'Олень':kind==='wolf'?'Волк':fauna[kind].name
+  return {name,author:'Quaternius',source:'https://quaternius.com/packs/ultimateanimatedanimals.html'}
+}
+function contacts(panel:HTMLElement){
+  const chart=document.createElement('aside')
+  chart.className='contact'
+  chart.hidden=true
+  chart.setAttribute('aria-label','Опора лап за цикл')
+  const rows=['Левая перед.','Правая перед.','Левая задняя','Правая задняя'].map(name=>{
+    const row=document.createElement('div')
+    const label=document.createElement('span')
+    label.textContent=name
+    row.append(label,document.createElement('i'))
+    chart.append(row)
+    return row
+  })
+  panel.append(chart)
+  let previous:typeof strides.bound|undefined
+  return (kind:Species,action:number,phase:number,game:boolean)=>{
+    const gait=kind==='wolf'?[strides.gallop,strides.trot][action]:action===0?pace(kind):undefined
+    chart.hidden=!showContact||!game||!gait
+    if(chart.hidden||!gait)return
+    chart.style.setProperty('--phase',100*(phase%1)+'%')
+    for(const [i,row] of rows.entries()){
+      if(previous!==gait){
+        row.style.setProperty('--at',100*gait.strike[i]+'%')
+        row.style.setProperty('--stance',100*gait.stance[i]+'%')
+      }
+      const loaded=(phase+1-gait.strike[i])%1<gait.stance[i]
+      row.classList.toggle('on',loaded)
+    }
+    previous=gait
+  }
+}
 function player(panel:HTMLElement,index:number){
   const canvas=panel.querySelector('canvas')!
   const progress=panel.querySelector('input')!
@@ -191,6 +239,7 @@ function player(panel:HTMLElement,index:number){
   const out=panel.querySelector('output')!
   const origin=panel.querySelector('header span')!
   const author=panel.querySelector('a')!
+  const support=contacts(panel)
   const label=document.createElement('span')
   label.className='pairTitle'
   choice.after(label)
@@ -203,8 +252,8 @@ function player(panel:HTMLElement,index:number){
   const action=()=>paired?pairMap[compare.selectedIndex][index+1]:choice.selectedIndex
   const count=()=>current().counts(action())
   function mode(game:boolean){
-    id=paired?pairMap[compare.selectedIndex][0]:index
-    stages[id]??=stage(!id)
+    id=paired?pairMap[compare.selectedIndex][0]:game&&index===1?species.indexOf(quarry.value as PreyKind):index
+    stages[id]??=stage(species[id])
     const animal=current()
     showGame=paired?index===1:game
     animal.mode(showGame)
@@ -213,13 +262,16 @@ function player(panel:HTMLElement,index:number){
     choice.innerHTML=showGame?animal.actions.map(a=>'<option>'+a.name+'</option>').join(''):options
     label.hidden=!paired
     label.textContent=showGame?'В игре':'Исходник'
-    origin.textContent=id&&showGame?'Заяц-беляк':originals[id].name
+    const original=source(species[id])
+    origin.textContent=id&&showGame?fauna[species[id] as PreyKind].name:original.name
     canvas.setAttribute('aria-label',origin.textContent+' · '+label.textContent)
     progress.setAttribute('aria-label','Кадр · '+origin.textContent+' · '+label.textContent)
     choice.setAttribute('aria-label','Движение · '+origin.textContent)
     author.hidden=showGame
-    author.textContent=originals[id].author
-    author.href=originals[id].source
+    if(!showGame){
+      author.textContent=original.author
+      author.href=original.source
+    }
   }
   canvas.onpointerdown=e=>{drag=true;canvas.setPointerCapture(e.pointerId)}
   canvas.onlostpointercapture=()=>drag=false
@@ -242,10 +294,13 @@ function player(panel:HTMLElement,index:number){
     if(paired)phase=progression
     else if(active)phase=(phase+dt*Number(rate.value)*(showGame?1/current().actions[key].seconds:24/n))%1
     current().draw(view,key,phase,yaw,pitch)
+    support(species[id],key,phase,showGame)
     progress.value=String(phase)
     out.textContent=paired?Math.round(100*phase)+' %':Math.floor(.001+phase*n)+' / '+n
   }
-  return {render,mode,reset(){camera.yaw=0;camera.pitch=.076},
+  return {render,mode,canChart(){return showGame&&current().actions[action()].loop},
+    chartVisible(){return !panel.querySelector<HTMLElement>('.contact')!.hidden},
+    reset(){camera.yaw=0;camera.pitch=.076},
     step(d:number){
       const n=count()
       phase=((Math.round(phase*n)+d+n)%n)/n
@@ -259,20 +314,34 @@ async function main(){
     paired=which==='pair'
     progression=0
     for(const id of ['game','original','pair'])byId(id).setAttribute('aria-pressed',String(which===id))
-    byId('rig').hidden=which==='original'
+    byId('rig').hidden=byId('support').hidden=which==='original'
+    byId('quarry').hidden=which!=='game'
     byId('notes').hidden=which!=='original'
     byId('help').hidden=which!=='game'
     byId('hint').hidden=byId('paired').hidden=!paired
     players.forEach(p=>p.mode(which==='game'))
     playing(true)
   }
-  mode(location.hash==='#game'?'game':location.hash==='#pair'?'pair':'original')
+  mode(location.hash==='#original'?'original':location.hash==='#pair'?'pair':'game')
   for(const id of ['game','original','pair'])byId(id).onclick=()=>mode(id)
   compare.onchange=()=>{mode('pair');compare.blur()}
+  quarry.onchange=()=>{
+    const controls=document.querySelectorAll<HTMLSelectElement>('header select')
+    const id=controls[1].selectedIndex
+    players[1].mode(true)
+    controls[1].selectedIndex=id
+    dirty=true
+    quarry.blur()
+  }
   byId('rig').onclick=()=>{
     showRig=!showRig
     dirty=true
     byId('rig').setAttribute('aria-pressed',String(showRig))
+  }
+  byId('support').onclick=()=>{
+    showContact=!showContact
+    dirty=true
+    byId('support').setAttribute('aria-pressed',String(showContact))
   }
   const step=(d:number)=>{
     playing(false)
@@ -303,10 +372,12 @@ async function main(){
     if(active||dirty){
       if(paired&&active){
         const [id,,action]=pairMap[compare.selectedIndex]
-        const duration=(id?hareActions:wolfActions)[action].seconds
+        const duration=actionsFor(species[id])[action].seconds
         progression=(progression+dt*Number(rate.value)/duration)%1
       }
       for(const p of players)p.render(dt)
+      byId('supportNote').hidden=!players.some(p=>p.chartVisible())
+      byId('support').hidden=!players.some(p=>p.canChart())
       dirty=false
     }
     requestAnimationFrame(loop)

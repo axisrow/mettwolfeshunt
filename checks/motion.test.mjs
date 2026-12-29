@@ -1,38 +1,37 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
 import * as T from 'three'
-import {maps} from '../src/assets.ts'
+import '../tools/actors.mjs'
+import {species,preyKinds,strides,fauna} from '../src/fauna.ts'
 import {Creature} from '../src/animal.ts'
-import {Hunt,stepPhase,strideLength,strideTime} from '../src/hunt.ts'
+import {Hunt,neutral,strideTime} from '../src/hunt.ts'
 import {Forest,ground} from '../src/terrain.ts'
+import {offset} from '../src/math.ts'
 import {parent} from '../src/motion.ts'
-import {sampleAction,wolfActions,hareActions} from '../art/clips.ts'
+import {sampleAction,actionsFor} from '../art/clips.ts'
 
-const inputs=['gaits.motion','wolf.skin','hare.skin','wolf-low.skin','hare-low.skin']
-globalThis.window={data:Object.fromEntries(inputs.map(k=>[k,readFileSync('assets/'+k).toString('base64')]))}
-maps.hare=new T.Texture()
-maps.pelt=new T.Texture()
 const forest=new Forest()
-const wolf=new Creature(false)
-const hare=new Creature(true)
+const actors=Object.fromEntries(species.map(k=>[k,new Creature(k)]))
+const {wolf,hare}=actors
 const paws=[15,20,24,28]
-const names=['trot','gallop','bound','lunge','sit','feed','stand','transition','brake']
+const names=[...Object.keys(strides),'lunge','sit','feed','stand','transition','brake']
+const actorFor=name=>name==='bound'||name==='sit'?hare:actors[name]||wolf
+const stepSinceTouch=(phase,spec,i)=>(phase+3-spec.strike[i])%1
 
-test('elbows, stifles and hocks keep their bending direction in all nine actions',()=>{
+test('elbows, stifles and hocks keep their bending direction in all 19 actions',()=>{
   const h=new Hunt(forest,5)
   const segment=(a,b)=>Math.atan2(a.z-b.z,a.y-b.y)
   const flex=(a,b,c)=>{
     const diff=segment(b,c)-segment(a,b)
     return Math.atan2(Math.sin(diff),Math.cos(diff))*180/Math.PI
   }
-  for(const actor of [wolf,hare]){
-    const clips=actor.hare?hareActions:wolfActions
+  for(const actor of Object.values(actors)){
+    const clips=actionsFor(actor.kind)
     for(const [id,spec] of clips.entries()){
       for(let f=0;f<=320;f++){
         sampleAction(h,actor,f/320,id)
         const p=actor.bones.map(b=>b.position)
-        const label=spec.name+' '+f
+        const label=actor.kind+' '+spec.name+' '+f
         for(const i of [11,16]){
           const shoulder=flex(p[i],p[i+1],p[i+2])
           const elbow=flex(p[i+1],p[i+2],p[i+3])
@@ -53,7 +52,7 @@ test('elbows, stifles and hocks keep their bending direction in all nine actions
 })
 
 test('both levels of detail share the same 29 joints and skin weights are normalized',()=>{
-  for(const a of [wolf,hare]){
+  for(const a of Object.values(actors)){
     assert.equal(a.bones.length,29)
     assert.equal(parent.length,29)
     for(const mesh of [a.detailed,a.basic,a.fur.geometry]){
@@ -74,8 +73,8 @@ test('both levels of detail share the same 29 joints and skin weights are normal
 test('fixed length chains survive uneven snow, turns, acceleration and landing',()=>{
   for(const name of names){
     const h=new Hunt(forest,5)
-    const actor=name==='bound'||name==='sit'?hare:wolf
-    const a=actor===hare?h.hare:h.wolf
+    const actor=actorFor(name)
+    const a=actor===wolf?h.wolf:h.animals[actor.kind]
     a.speed=name==='trot'?4.25:['sit','stand','feed'].includes(name)?0:9
     h.gallop=a.speed>6?1:0
     const restLength=actor.rest.map((p,j)=>j?p.distanceTo(actor.rest[parent[j]]):0)
@@ -100,8 +99,7 @@ test('fixed length chains survive uneven snow, turns, acceleration and landing',
       if(Math.min(...touch)>.0125)above++
       if(['lunge','transition','brake'].includes(name))continue
       for(let j=0;j<4;j++){
-        const phase=stepPhase(a.cycle,j,actor===hare,h.gallop)
-        const contact=!a.speed||phase<(actor===hare?(j>1?.167:.105):(h.gallop?.15:.31))
+        const contact=!a.speed||stepSinceTouch(a.cycle,strides[name],j)<strides[name].stance[j]
         if(contact){
           error+=Math.abs(touch[j])
           loaded++
@@ -113,19 +111,19 @@ test('fixed length chains survive uneven snow, turns, acceleration and landing',
       assert.ok(error/loaded<.003,name+' average deviation '+error/loaded)
       assert.ok(worst<.075,name+' maximum deviation '+worst)
     }
-    if(['gallop','lunge','bound'].includes(name))assert.ok(above>250,name+' has a suspension phase')
+    if(['gallop','lunge','bound','roe','fox'].includes(name))assert.ok(above>250,name+' has a suspension phase')
   }
 })
 
 test('limbs pass clear of one another and supporting paws travel with the ground',()=>{
-  for(const name of ['trot','gallop','bound']){
+  for(const name of Object.keys(strides)){
     const h=new Hunt(forest,9)
-    const actor=name==='bound'?hare:wolf
-    const a=actor===hare?h.hare:h.wolf
+    const actor=actorFor(name)
+    const a=actor===wolf?h.wolf:h.animals[actor.kind]
     h.gallop=name==='trot'?0:1
     a.speed=h.gallop?10:4.25
     a.yaw=0;a.turn=0;a.x=a.z=0
-    const stride=strideLength(actor===hare,h.gallop)
+    const {stride,touch,stance}=strides[name]
     const n=512
     let minPass=Infinity,slip=0
     for(let i=0;i<n;i++){
@@ -138,16 +136,16 @@ test('limbs pass clear of one another and supporting paws travel with the ground
         }
       }
       for(let j=0;j<4;j++){
-        const phase=stepPhase(a.cycle,j,actor===hare,h.gallop)
-        if(phase>.009&&phase<(actor===hare?(j>1?.155:.092):h.gallop?.14:.305)){
+        const phase=stepSinceTouch(a.cycle,strides[name],j)
+        if(phase>.009&&phase<stance[j]-.009){
           const forward=-b[paws[j]].position.z
-          const atTouch=actor===hare?[.242,.251,.076,.071][j]:h.gallop?[.698,.742,-.002,.035][j]:[.67,.67,-.057,-.057][j]
+          const atTouch=touch[j]
           slip=Math.max(slip,Math.abs(forward+phase*stride-atTouch))
         }
       }
     }
-    assert.ok(minPass>(actor===hare?.055:.10),name+' same-side gap '+minPass)
-    assert.ok(slip<.022,name+' supporting paw deviation '+slip)
+    assert.ok(minPass>({trot:.10,gallop:.10,bound:.055,roe:.066,boar:.075,fox:.05})[name],name+' same-side gap '+minPass)
+    assert.ok(slip<.004,name+' supporting paw deviation '+slip)
   }
 })
 test('rest, feeding and capture poses are grounded and continuous at impact',()=>{
@@ -170,4 +168,167 @@ test('rest, feeding and capture poses are grounded and continuous at impact',()=
   const foot=wolf.mouth
   const height=foot.y-ground(foot.x,foot.z)
   assert.ok(height>.01&&height<.21)
+})
+
+test('straight gaits keep their left/right timing and do not snap the paws across the body',()=>{
+  const h=new Hunt(forest,5)
+  for(const name of Object.keys(strides)){
+    const actor=actorFor(name),n=256
+    const id=name==='trot'?1:0
+    const period=actionsFor(actor.kind)[id].seconds
+    const poses=[]
+    for(let i=0;i<=n;i++){
+      sampleAction(h,actor,i/n,id)
+      poses.push(actor.bones.map(b=>new T.Vector3().setFromMatrixPosition(b.matrixWorld)))
+    }
+    for(let i=0;i<29;i++){
+      assert.ok(poses[0][i].distanceTo(poses[n][i])<1e-6,name+' loop seam at '+i)
+    }
+    for(const k of paws){
+      const x=poses.map(p=>p[k].x)
+      const extent=Math.max(...x)-Math.min(...x)
+      const lateralSpeed=Math.max(...x.slice(1).map((u,i)=>Math.abs(u-x[i])*n/period))
+      assert.ok(lateralSpeed<.65,name+' lateral velocity '+lateralSpeed)
+      assert.ok(extent<(name==='bound'?.017:.033),name+' lateral motion '+extent)
+    }
+    if(name!=='trot'&&name!=='bound')continue
+    for(let i=0;i<n;i++){
+      for(const [a,b] of name==='trot'?[[15,20],[24,28]]:[[24,28]]){
+        const frame=name==='bound'?i:(i+n/2)%n
+        const mirror=poses[frame][b].clone()
+        mirror.x*=-1
+        assert.ok(poses[i][a].distanceTo(mirror)<.00015,name+' symmetry broken at '+i)
+      }
+    }
+  }
+})
+
+test('shifting into and out of a sprint never repeats a footfall or reverses its phase',()=>{
+  for(let offset=0;offset<16;offset++){
+    const h=new Hunt(forest,5)
+    const last=[-1,-1,-1,-1]
+    const kick=.9+offset/36
+    h.landed=p=>{
+      if(p.kind!=='wolf')return
+      assert.ok(h.elapsed-last[p.foot]>.14,'duplicate footfall '+p.foot+' at '+h.elapsed)
+      last[p.foot]=h.elapsed
+    }
+    for(let i=0;i<420;i++){
+      const before=h.wolf.legs?.slice()
+      h.step(1/120,{...neutral(),up:true,sprint:h.elapsed>kick&&h.elapsed<kick+1.25})
+      wolf.animate(h,h.simTime,true)
+      for(let j=0;j<4;j++){
+        const phase=h.wolf.legs[j]
+        assert.ok(phase>=0&&phase<=2)
+        if(before)assert.ok((phase-before[j]+2)%2<.39)
+        if(h.wolf.speed<4)continue
+        const ht=wolf.clearance(paws[j],true)
+        if(phase<=1)assert.ok(ht<.008,'paw '+j+' not planted '+ht)
+        if(phase>1.24&&phase<1.78)assert.ok(ht>.006,'paw '+j+' dragging '+ht)
+      }
+    }
+    assert.ok(last.every(t=>t>2.65))
+  }
+})
+
+test('the muzzle reaches the captured body and each resting mesh touches the snow',()=>{
+  const point=new T.Vector3()
+  for(const kind of preyKinds){
+    const actor=actors[kind]
+    const h=new Hunt(forest,10)
+    h.pick(kind)
+    Object.assign(h.quarry,{x:h.wolf.x,z:h.wolf.z-1.6,yaw:0})
+    h.attack()
+    for(let i=0;i<120;i++)h.step(1/90,neutral())
+    assert.equal(h.phase,'feeding')
+    const a=actor.mesh
+    for(let j=0;j<4;j++){
+      h.finishTime=1.2+j*.87
+      wolf.animate(h,h.finishTime,true)
+      actor.animate(h,h.finishTime,true)
+      a.skeleton.update()
+      let near=Infinity,min=Infinity
+      for(let v=0;v<a.geometry.attributes.position.count;v++){
+        a.getVertexPosition(v,point).applyMatrix4(a.matrixWorld)
+        near=Math.min(near,point.distanceTo(wolf.mouth))
+        min=Math.min(min,point.y)
+      }
+      assert.ok(near<.06,kind+' muzzle gap '+near)
+      assert.ok(min>=-.013&&min<=.004,kind+' ground gap '+min)
+      assert.ok(Math.abs(h.gap-(fauna[kind].bite-.01))<1e-6)
+    }
+  }
+})
+
+test('prey push off and slow to rest continuously after breaking away',()=>{
+  const dt=1/120
+  for(const kind of preyKinds){
+    for(const phase of [.05,.3,.55,.8]){
+      const h=new Hunt(forest,8)
+      h.pick(kind,true,false)
+      const actor=actors[kind],a=h.quarry
+      Object.assign(a,{...offset(h.wolf,0,4.2),yaw:0,alert:1})
+      const pose=()=>{
+        actor.animate(h,h.simTime,true)
+        return [0,2,...paws].map(k=>new T.Vector3().setFromMatrixPosition(actor.bones[k].matrixWorld))
+      }
+      let prev=pose()
+      h.step(dt,neutral())
+      assert.ok(a.running)
+      let p=pose()
+      assert.ok(p.every((v,j)=>v.distanceTo(prev[j])<.025),kind+' first movement')
+      // Start deceleration at several points of the cycle, including flight.
+      // The alert stance must not instantly replace an extended stride.
+      Object.assign(a,{speed:4,escape:4,cycle:phase,turn:0})
+      h.wolf.z+=40
+      prev=pose()
+      h.step(dt,neutral())
+      assert.ok(a.running&&a.speed>3.5&&a.speed<4,kind+' initial braking')
+      for(let i=0;i<200;i++){
+        p=pose()
+        assert.ok(p.every((v,j)=>v.distanceTo(prev[j])<.11),kind+' abrupt stop at '+i)
+        prev=p
+        h.step(dt,neutral())
+      }
+      assert.equal(a.speed,0)
+      assert.equal(a.running,false)
+      assert.equal(a.alert,0)
+    }
+  }
+})
+
+test('a pivot lifts alternating diagonals without dragging the supporting feet or crossing legs',()=>{
+  for(const key of ['left','right','down']){
+    const h=new Hunt(forest,8)
+    const previous=paws.map(()=>new T.Vector3())
+    const lifted=paws.map(()=>0)
+    const locked=paws.map(()=>0)
+    const now=new T.Vector3()
+    for(let i=0;i<240;i++){
+      h.step(1/120,{...neutral(),[key]:true})
+      wolf.animate(h,h.simTime,true)
+      const active=Math.abs(h.pivotSpeed)>2.35
+      let touches=0
+      const b=wolf.bones
+      for(const [j,id] of paws.entries()){
+        now.setFromMatrixPosition(b[id].matrixWorld)
+        const clearance=wolf.clearance(id,true)
+        const travel=now.distanceTo(previous[j])
+        previous[j].copy(now)
+        assert.ok(clearance>=-1e-6,key+' below surface')
+        if(!active)continue
+        if(clearance<.003){
+          touches++
+          if(travel<.0004)locked[j]++
+        }
+        if(clearance>.038)lifted[j]++
+      }
+      if(active)assert.ok(touches>=2,key+' missing support')
+      assert.ok(b[20].position.x-b[15].position.x>.09,key+' forefeet crossing')
+      assert.ok(b[28].position.x-b[24].position.x>.10,key+' hindfeet crossing')
+    }
+    assert.ok(locked.every(n=>n>20),key+' slipping '+locked)
+    assert.ok(lifted.every(n=>n>8),key+' shuffling '+lifted)
+    if(key==='down')assert.ok(Math.abs(h.wolf.yaw-Math.PI)<1e-7)
+  }
 })

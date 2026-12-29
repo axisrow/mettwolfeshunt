@@ -42,10 +42,10 @@ async function loadRound(){
 // Simulate a player looking at the target periodically. There is no hook into
 // the game instance. This separate simulation only determines keyboard input.
 function pursuit(seed,period){
-  const h=new Hunt(new Forest(),seed),events=[]
+  const h=new Hunt(new Forest(),seed,'easy'),events=[]
   const n=Math.ceil(period*.09)
   for(let i=0;i<500&&h.phase==='hunt';i++){
-    const a=delta(h.wolf.yaw,bearing(h.wolf,h.hare))
+    const a=delta(h.wolf.yaw,bearing(h.wolf,h.quarry))
     const k={...neutral(),up:Math.abs(a)<1,sprint:h.gap<9||h.running,left:a<-.055,right:a>.055}
     const strike=h.canStrike&&h.gap<2.8
     if(strike)h.attack()
@@ -57,7 +57,7 @@ function pursuit(seed,period){
 }
 const keys={up:'ArrowUp',left:'ArrowLeft',right:'ArrowRight',sprint:'ShiftLeft'}
 async function race(events,interval){
-  let near=false,bit=false
+  let near=false,bit=false,slow=false
   let down={}
   for(const {k,strike,gap} of events){
     for(const [code,key] of Object.entries(keys)){
@@ -68,6 +68,8 @@ async function race(events,interval){
     if(!near&&gap<8){await snap('chase');near=true}
     if(strike){
       if(await check('#bite'))bit=true
+      if(await check('#slow'))slow=true
+      await snap('jump')
       await p.keyboard.press('Space')
     }
     await tick(interval)
@@ -75,6 +77,7 @@ async function race(events,interval){
   }
   for(const key of Object.values(keys))await p.keyboard.up(key)
   assert.ok(bit,'Lunge prompt was visible at contact')
+  assert.ok(slow,'Time slows down on approach')
   assert.ok(!await check('#hud'),'Player caught the hare')
   assert.ok(!await check('#shade'),'The feeding shot is visible')
 }
@@ -95,9 +98,27 @@ try {
   await p.evaluate(()=>document.fonts.ready)
   await tick(18)
   assert.ok(await check('#start'))
+  assert.equal(await p.title(),"Matt Wolfe's AI Animal Channel")
+  assert.equal(await content('h1'),"Matt Wolfe's AI Animal Channel")
+  for(const a of ['h1 a','#paused a']){
+    assert.equal(await p.getAttribute(a,'href'),'https://www.youtube.com/@mreflow')
+    assert.equal(await p.getAttribute(a,'target'),'_blank')
+  }
   await snap('menu')
+  assert.equal(await p.getAttribute('[data-level=easy]','aria-pressed'),'true')
+  await select('#cover [data-action=guide]')
+  await snap('guide')
+  assert.equal(await p.locator('#guide img').count(),4)
+  assert.ok(await p.locator('#guide img').evaluateAll(imgs=>imgs.every(x=>x.naturalWidth>200)))
+  await select('[data-animal=fox]')
+  assert.equal(await content('#targetName'),'Лисица')
   await select('[data-action=settings]')
   assert.ok(await check('#settings'))
+  await select('#sources summary')
+  assert.equal(await p.locator('#sources a:visible').count(),6)
+  assert.ok(await p.locator('#sources a').evaluateAll(links=>links.every(a=>a.href.startsWith('https://')&&a.rel.includes('noopener'))))
+  await select('#sources summary')
+  assert.ok(!await p.locator('#sources').evaluate(e=>e.open))
   assert.equal(await p.locator('#quality').inputValue(),'auto')
   await p.selectOption('#quality',quality)
   await p.locator('#volume').evaluate(input=>{input.value=47;input.dispatchEvent(new Event('input',{bubbles:true}))})
@@ -106,6 +127,21 @@ try {
   await select('#start')
   await loadRound()
   await snap('start')
+  assert.match(await content('#job'),/лисицу/)
+  assert.ok(await check('#pin'))
+  await p.keyboard.press('Tab')
+  await tick(16)
+  assert.match(await content('#job'),/зайца/)
+  await p.keyboard.press('Digit2')
+  await tick(16)
+  assert.match(await content('#job'),/косулю/)
+  await select('#objective')
+  assert.ok(await check('#guide'))
+  await tick(8000)
+  await select('[data-animal=boar]')
+  assert.match(await content('#job'),/кабана/)
+  assert.equal(await content('#time'),'03:00')
+  await p.keyboard.press('Digit1')
   await p.keyboard.down('ArrowUp')
   await tick(600)
   await p.keyboard.press('KeyE')
@@ -123,10 +159,12 @@ try {
   await p.keyboard.press('Escape')
   const pausedTime=await content('#time')
   assert.ok(await check('#paused'))
+  await snap('pause')
   await tick(8850)
   assert.equal(await content('#time'),pausedTime)
   await select('#paused [data-action=settings]')
   assert.ok(await check('#settings'))
+  assert.equal(await p.locator('#settings').evaluate(el=>el.scrollTop),0)
   await p.keyboard.press('Escape')
   assert.ok(await check('#paused'))
   await p.keyboard.press('Escape')
@@ -154,6 +192,7 @@ try {
   },seed)
   await select('#result [data-action=restart]')
   await loadRound()
+  await p.keyboard.press('Digit1')
   await race(actions,period)
   await tick(800)
   await snap('caught')
@@ -164,6 +203,17 @@ try {
   await snap('win')
   await select('#result [data-action=menu]')
   assert.ok(await check('#start'))
+  for(const level of ['normal','hard']){
+    await select('[data-level='+level+']')
+    assert.equal(await p.getAttribute('[data-level='+level+']','aria-pressed'),'true')
+    await select('#start')
+    await loadRound()
+    assert.ok(!await check('#pin'))
+    assert.ok(!await check('#slow'))
+    assert.match(await content('#modeLabel'),level==='normal'?/Обычный/:/Сложный/)
+    await p.keyboard.press('Escape')
+    await select('#paused [data-action=menu]')
+  }
   assert.deepEqual(network,[])
   assert.deepEqual(errors,[])
   console.log('Restart, chase, successful strike, feeding shot, win and return to menu passed.')

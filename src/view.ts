@@ -1,6 +1,7 @@
 import {maps} from './assets.ts'
 import * as T from 'three'
 import {type Hunt} from './hunt.ts'
+import {preyKinds,type PreyKind,fauna} from './fauna.ts'
 import {delta,offset,clamp,smooth,mix,damp,dist} from './math.ts'
 import {type Forest, ground} from './terrain.ts'
 import {Landscape,type Quality} from './landscape.ts'
@@ -15,7 +16,7 @@ export class View {
   land:Landscape
   sky:Weather
   wolf:Creature
-  hare:Creature
+  actors:Record<PreyKind,Creature>
   angle=0
   zoom=0
   orbit=0
@@ -39,8 +40,8 @@ export class View {
     this.land=new Landscape(this.scene,forest,quality)
     this.sky=new Weather(this.scene)
     this.wolf=new Creature()
-    this.hare=new Creature(true)
-    this.scene.add(this.wolf.group,this.hare.group)
+    this.actors=Object.fromEntries(preyKinds.map(k=>[k,new Creature(k)])) as Record<PreyKind,Creature>
+    this.scene.add(this.wolf.group,...preyKinds.map(k=>this.actors[k].group))
     this.quality=quality
     this.adjust(quality)
   }
@@ -48,11 +49,11 @@ export class View {
     this.quality=quality
     this.land.settings=quality
     this.wolf.setLow(quality==='low')
-    this.hare.setLow(quality==='low')
+    for(const a of Object.values(this.actors))a.setLow(quality==='low')
     for(const tex of Object.values(maps)){tex.anisotropy=quality==='high'?4:1;tex.needsUpdate=true}
     this.land.last.z=999
     this.wolf.fur.visible=quality!=='low'
-    this.hare.fur.visible=quality==='high'
+    for(const a of Object.values(this.actors))a.fur.visible=quality==='high'
     this.sky.snow.geometry.setDrawRange(0,quality==='low'?960:quality==='medium'?2100:3300)
     this.resize()
   }
@@ -105,7 +106,7 @@ export class View {
       this.orbit=damp(this.orbit,0,3.6,dt)
       this.pitch=damp(this.pitch,0,3.6,dt)
     }
-    // Keep an over-the-shoulder angle near the hare, so the muzzle and
+    // Keep an over-the-shoulder angle near the target, so the muzzle and
     // the crest of the back do not mask it during the final strides.
     const pursuit=smooth(11,2.4,h.gap)*(1-smooth(0,.64,h.finishTime))
     const look=w.yaw + (this.orbit+.304*(1-sprint)+.214*sprint*pursuit)*(1-end)+(this.endAngle??1.38)*end
@@ -144,14 +145,34 @@ export class View {
     cam.updateMatrixWorld()
     this.ready=true
   }
+  private pin=new T.Vector3()
+  marker(h:Hunt){
+    const a=h.quarry
+    const y=ground(a.x,a.z)+fauna[a.kind].body+.35+a.lift
+    return this.pin.set(a.x,y,a.z).project(this.camera)
+  }
   draw(h:Hunt,dt:number){
-    this.elapsed+=dt
+    this.elapsed=h.simTime
     this.wolf.animate(h,this.elapsed)
-    this.hare.animate(h,this.elapsed)
-    this.hare.group.visible=h.gap<(this.quality==='low'?46:86)
+    for(const kind of preyKinds){
+      const creature=this.actors[kind]
+      const gap=dist(h.animals[kind],h.wolf)
+      creature.group.visible=gap<(this.quality==='low'?53:88)
+      if(!creature.group.visible)continue
+      const far=gap>=(this.quality==='high'?32:18)
+      const low=this.quality==='low'||far
+      if(low!==(creature.mesh.geometry===creature.basic))creature.setLow(low)
+      creature.fur.visible=this.quality==='high'&&!far
+      creature.animate(h,this.elapsed)
+    }
     this.moveCamera(h,dt)
+    // Thin only the foliage between the camera and a nearby quarry.
+    // Trunks, boulders and the physical conditions for a strike stay solid.
+    const a=h.quarry,spec=fauna[a.kind]
+    this.land.prey.set(a.x,ground(a.x,a.z)+a.lift+spec.body*.53,a.z,
+      (.34+.73*spec.body)*smooth(12,6,h.gap))
     this.land.update(this.camera,this.wolf.group.position,this.angle)
-    this.sky.update(h,this.wolf,this.hare,dt,this.canvas.height)
+    this.sky.update(h,this.wolf,this.actors,dt*h.timeScale,this.canvas.height)
     this.renderer.render(this.scene,this.camera)
   }
 }

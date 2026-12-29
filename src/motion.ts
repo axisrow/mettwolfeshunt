@@ -1,5 +1,6 @@
 import {binary} from './assets.ts'
 import {type Hunt,strideTime,strideLength} from './hunt.ts'
+import {pace,resting,strides,legSample,preyWeight,type Species} from './fauna.ts'
 import {smooth,clamp,mix,dist} from './math.ts'
 
 /** Poses from art/retarget.py. 29 absolute sagittal rotations (radians),
@@ -8,13 +9,24 @@ type Clips=Record<string,number[][]>
 let clips:Clips
 const count=31
 export const parent=[-1,0,1,2,3,4,4,4,0,8,9,2,11,12,13,14,2,16,17,18,19,0,21,22,23,0,25,26,27]
-function sample(dst:Float64Array,clip:string,time:number,loop=false){
+function sample(dst:Float64Array,clip:string,time:number,loop=false,start=0,end=count){
   const frames=clips[clip]
   const len=frames.length
   const p=loop?(time-Math.floor(time))*len:clamp(time)*(len-1)
   const a=Math.floor(p),b=loop?(a+1)%len:Math.min(len-1,a+1)
   const f=p-a
-  for(let i=0;i<count;i++)dst[i]=mix(frames[a][i],frames[b][i],f)
+  if(!loop){
+    for(let i=start;i<end;i++)dst[i]=mix(frames[a][i],frames[b][i],f)
+    return
+  }
+  // Match first derivatives at all samples, including the cycle seam.
+  const prev=frames[(a+len-1)%len],next=frames[(b+1)%len]
+  const x=frames[a],y=frames[b]
+  const edge=.5*f*(1-f)
+  for(let i=start;i<end;i++){
+    const d=y[i]-x[i]
+    dst[i]=x[i]+f*d+edge*((1-f)*(x[i]-prev[i]-d)-f*(next[i]-y[i]-d))
+  }
 }
 function blend(a:Float64Array,b:ArrayLike<number>,weight:number){
   for(let i=0;i<count;i++)a[i]=mix(a[i],b[i],weight)
@@ -26,30 +38,47 @@ export class Locomotion {
   constructor(){
     clips??=JSON.parse(new TextDecoder().decode(binary('gaits.motion')))
   }
-  animate(h:Hunt,t:number,hare:boolean){
+  animate(h:Hunt,t:number,kind:Species){
     const p=this.pose,g=this.stride,m=this.action
-    const eating=h.phase==='feeding'||h.phase==='won'
+    const wolf=kind==='wolf'
+    const live=wolf?h.wolf:h.animals[kind]
+    const eating=(h.phase==='feeding'||h.phase==='won')&&(wolf||kind===h.target)
     const contact=eating?h.contact:null
-    const a=hare?(contact?.hare??h.hare):(contact?.wolf??h.wolf)
+    const a=contact?(wolf?contact.wolf:contact.quarry):live
     const gait=contact?.gallop??h.gallop
-    const braking=contact?dist(a,hare?h.hare:h.wolf)/strideLength(hare,gait):0
+    const stride=wolf?strideLength(false,gait):pace(kind).stride
+    const braking=contact?dist(a,live)/stride:0
     const phase=a.cycle+braking
     const lunge=contact?.lunge??h.lunge
-    const travel=(!hare&&h.elapsed>0&&!contact)?Math.min(a.speed,h.progressSpeed):a.speed
-    const movement=smooth(.03,hare?2:1.75,travel)
-    if(hare){
-      sample(p,'sitPose',0)
-      const listen=smooth(0,1,h.alert)
-      blend(p,clips.listenPose[0],listen)
-      sample(m,'sit',(t/22.92)%1)
-      sample(g,'listen',(t/16.67)%1)
-      blend(m,g,listen)
-      p[3]+=m[3]*.27
-      p[4]+=m[4]*.42+.028*Math.sin(t*4.2)
-      p[5]=p[4]
-      p[6]+=m[6]*.67
-      p[7]+=m[7]*.67
-      sample(g,'bound',phase,true)
+    const travel=wolf&&h.elapsed>0&&!contact?Math.min(a.speed,h.progressSpeed):a.speed
+    const movement=wolf?smooth(.03,1.75,travel):preyWeight(travel,h.animals[kind])
+    if(!wolf){
+      const animal=h.animals[kind]
+      const listen=smooth(0,1,animal.alert)
+      if(kind==='hare'){
+        sample(p,'sitPose',0)
+        blend(p,clips.listenPose[0],listen)
+        sample(m,'sit',(t/22.92)%1)
+        sample(g,'listen',(t/16.67)%1)
+        blend(m,g,listen)
+        p[3]+=m[3]*.27
+        p[4]+=m[4]*.42+.028*Math.sin(t*4.2)
+        p[5]=p[4]
+        p[6]+=m[6]*.67
+        p[7]+=m[7]*.67
+        sample(g,'bound',phase,true)
+      }else{
+        p.fill(0)
+        const fox=kind==='fox',roe=kind==='roe'
+        const breathe=Math.sin(t*(roe?1.58:fox?2.75:1.75))
+        const scuff=(1-listen)*(.5+.5*Math.sin(t*.92+.9))
+        p[3]=(roe?-.65:fox?-.31:-.4)*scuff+.085*listen+.04*breathe
+        p[4]=p[5]=p[3]*.68+.037*Math.sin(t*2.35)
+        p[6]=p[4]+scuff*.21
+        p[7]=p[4]+scuff*.3
+        p[8]=p[9]=p[10]=fox?-.115:0
+        sample(g,kind,phase,true)
+      }
       blend(p,g,movement)
       if(eating){
         g.set(p)
@@ -62,24 +91,28 @@ export class Locomotion {
       }
       return p
     }
-    sample(p,'rest',(t*.3)%1)
+    sample(p,'rest',t*.3,true)
     p[3]+=.017*Math.sin(t*3)
     p[4]*=.75
     p[5]=p[4]-.012
     p[6]=p[7]=p[4]
-    sample(g,'trot',phase,true)
-    if(gait>.0001){
-      sample(m,'gallop',phase,true)
+    // Sample each paw at its own support / flight fraction. Blending a
+    // planted foreleg with a swinging one would slide it across the snow.
+    const walk=(out:Float64Array,name:'trot'|'gallop')=>{
+      sample(out,name,phase,true)
+      if(a.legs)for(let i=0;i<4;i++){
+        const at=legSample(i,a.legs[i],strides[name])+braking
+        const start=i<2?11+5*i:21+4*(i-2)
+        sample(out,name,at,true,start,start+(i<2?5:4))
+      }
+    }
+    if(gait>.9999)walk(g,'gallop')
+    else walk(g,'trot')
+    if(gait>.0001&&gait<=.9999){
+      walk(m,'gallop')
       blend(g,m,gait)
     }
     blend(p,g,movement)
-    if(!eating&&Math.abs(h.pivotSpeed)>.01){
-      sample(g,'trot',h.pivotPhase,true)
-      const stepping=smooth(.02,2.1,Math.abs(h.pivotSpeed))*(1-movement)
-      // The animal takes small steps around the outside shoulder in a pivot.
-      for(let j=11;j<29;j++)p[j]=mix(p[j],g[j],stepping*.19)
-      p[30]+=stepping*g[30]*.12
-    }
     if(h.sniff>0){
       const time=(3.8-h.sniff)/2.07
       const strength=smooth(0,.23,time)*smooth(.92,.56,time)
@@ -117,6 +150,8 @@ export class Locomotion {
       blend(p,clips.feedPose[0],settle)
       sample(m,'eat',.233+.067*Math.sin(h.finishTime*4.4))
       const chew=Math.sin(h.finishTime*7.3)
+      p[3]+=settle*resting[h.target].neck
+      p[4]+=settle*.1
       p[3]+=((m[3]+.96)*.41+.028*chew)*settle
       p[4]+=((m[4]+1.06)*.58+.056*chew)*settle
       p[5]=mix(p[5],p[4]-.028-.055*(1+chew),settle)

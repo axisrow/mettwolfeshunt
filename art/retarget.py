@@ -9,6 +9,10 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import minimize
 from scipy.interpolate import CubicSpline, PchipInterpolator
+try:
+    from . import tracking
+except ImportError:
+    import tracking
 from scipy.ndimage import gaussian_filter1d
 import json
 
@@ -34,7 +38,7 @@ class Motion:
     def __init__(self,name):
         self.name=name
         self.hare=name=='hare'
-        self.src=np.load('work/'+name+'-actions.npz')
+        self.src=np.load('work/'+name+'-actions.npz') if name!='boar' else None
         path='assets/'+name+'.skin'
         rest=np.fromfile(path,dtype='<f4',count=29*4,offset=12).reshape(-1,4).astype(float)
         self.parent=rest[:,0].astype(int)
@@ -46,8 +50,8 @@ class Motion:
         self.frame=np.zeros((N,31))
         self.legs=[11,16,21,25]
         self.paws=[15,20,24,28]
-        self.size=.35 if self.hare else 1
-        self.vertical=.029 if self.hare else .347
+        self.size={'wolf':1.,'hare':.35,'roe':.96,'boar':.80,'fox':.513}[name]
+
     def select(self,name):
         self.raw=self.src[name].astype(float)
         # Quaternius GLB has no repeated closing frame. Dammer has an
@@ -80,165 +84,205 @@ class Motion:
             pos[:,j]=pos[:,self.parent[j]]+dv[:,j]
         return pos,dv
     def body(self,gait):
-        h=self.hare
+        """Apply the subject's measured motion first. Adapt the articulated
+        body to the slope of the spine and each species' range of movement."""
         x=self.frame
         x.fill(0)
-        if h:
-            self.select('Running')
-            at=t*len(self.raw)
-            pitch=self.rel('Hips','Spine.001')
-            pelvis=self.b('BackUpLeg_L')[:,1]
-            x[:,30]=((curve(pelvis,at)-7.51)*self.vertical-.014)/self.size
-            x[:,0]=D*curve(pitch,at)*1.12
-            x[:,1]=D*curve(self.rel('Spine','Spine.001'),at)*1.1
-            x[:,2]=x[:,1]*.45
-            x[:,3]=D*curve(self.rel('Neck','Head'),at)*.84
-            x[:,4]=D*(curve(self.rel('Head'),at)*.75-8)
-            x[:,5]=x[:,4]
-            for i,side in enumerate('LR'):
-                x[:,6+i]=D*(curve(self.rel('Ear_'+side),at)*.92-3)
-            x[:,8:11]=x[:,0,None]*.85
+        if gait=='boar':
+            # Stockier animal with less flexion and more of a rolling canter.
+            u=np.cos(2*np.pi*(t-.135))
+            v=np.sin(2*np.pi*(t-.14))
+            x[:,30]=(-.027+.026*u-.011*np.cos(4*np.pi*(t-.12)))/self.size
+            for j,angle in enumerate([-3.8*u-.5,-4*u-1,-3*u,-4*v-7,1.-4*v,1.-4*v,14.-3*v,16.-4*v]):
+                x[:,j]=D*angle
+            for j in range(3):x[:,8+j]=D*(-18-14*np.sin(2*np.pi*(t-j*.053)))
             return
-        gallop=gait=='gallop'
-        self.select('Gallop' if gallop else 'Walk')
+        self.select('Running' if self.hare else 'Walk' if gait=='trot' else 'Gallop')
         at=t*len(self.raw)
-        pitch=self.rel('Back','Torso3')
-        pelvis=(self.b('BackLeg.L')[:,1]+self.b('BackLeg.R')[:,1])/2
-        y=(pelvis-pelvis.mean())*self.vertical
-        x[:,30]=curve(y,at)*(.93 if gallop else 1.26)-(.024 if gallop else .008)
-        x[:,0]=D*curve(self.rel('Back','Torso2'),at)
-        x[:,1]=D*curve(self.rel('Torso','Torso3'),at)
-        x[:,2]=D*curve(self.rel('Torso2','Neck1'),at)*.85
-        x[:,3]=D*(curve(self.rel('Neck1','Head'),at)*.62-(21 if gallop else 9))
-        x[:,4]=D*(curve(self.rel('Head'),at)*.47-(5 if gallop else 3))
-        x[:,5]=x[:,4]-.11
-        x[:,6:8]=(x[:,4]+(.51 if gallop else .18))[:,None]
+        if gait=='roe':
+            at=(at+20)%len(self.raw)
+            pitch=self.rel('Back','Torso3')
+            height=(self.b('BackLeg.L')[:,1]+self.b('BackLeg.R')[:,1])/2
+            x[:,30]=(tracking.normalize(curve(height,at))*.105-.012)/self.size
+            x[:,0]=D*curve(self.rel('Back','Torso2'),at)*.72
+            x[:,1]=D*curve(self.rel('Torso','Torso3'),at)*.8
+            x[:,2]=D*curve(self.rel('Torso2','Neck1'),at)*.74
+            x[:,3]=D*(curve(self.rel('Neck1','Head'),at)*.5-15)
+            x[:,4]=D*(curve(self.rel('Head'),at)*.4-5)
+            x[:,5]=x[:,4]
+            x[:,6:8]=(x[:,4]+.52)[:,None]
+            x[:,8:11]=x[:,0:1]-.08
+            return
+        y,f=tracking.body(t,gait)
+        x[:,30]=y/self.size
+        x[:,:11]=f*D
+        if self.hare:
+            # One photographed hop is retimed into a continuous half-bound.
+            # Extend the dorsum in the long flight, round it in collected flight.
+            x[:,30]+=np.cos((t-.255)*np.pi*2)*.012/self.size
+            x[:,0]+=D*curve(self.rel('Hips','Spine.001'),at)*.17
+            x[:,1]+=D*curve(self.rel('Spine','Spine.001'),at)*.12
+            for i,side in enumerate('LR'):
+                x[:,6+i]+=D*tracking.central(curve(self.rel('Ear_'+side),at))*.21
+            return
         for j,k in enumerate(['Tail3','Tail5','Tail7']):
-            w=curve(self.rel(k),at)
-            w-=w.mean()
-            x[:,8+j]=D*(np.clip(w,-40,40)*[.5,.4,.32][j]-([31,42,41] if gallop else [12,16,12])[j])
-    def fit_leg(self,id,gait,start,duration,advance,center):
+            w=tracking.central(curve(self.rel(k),at))
+            base=[-14,-22,-19] if gait=='trot' else [-29,-40,-41]
+            if gait=='fox':base=[-27,-27,-25]
+            x[:,8+j]=D*(np.clip(w,-34,34)*[.43,.37,.31][j]+base[j])
+    def fit_leg(self,id,gait,start,duration,advance,f0):
+        """All paired contacts share one biomechanical profile per limb type.
+        The film supplies the path and the distal orientation during recovery.
+        Source rigs and joint limits disambiguate foreshortened joints."""
         h=self.hare
         p=self.legs[id]
         front=id<2
-        sign=-1 if id%2==0 else 1
-        side='L' if sign<0 else 'R'
+        foot=self.paws[id]
+        pad=self.r[foot,1]
         x=self.frame
-        # Retime the source's support and suspension separately. Swap hind
-        # leads for rotary gallop, keep diagonals paired in the trot.
         phase=(t-start)%1
         u=np.minimum(phase/duration,1)
         v=np.maximum((phase-duration)/(1-duration),0)
-        if h:
-            left=20 if front else 28
-            span=4 if front else 10
-        elif gait=='gallop':
-            left=[0,5,16,13][id]
-            span=[8,8,6,6][id]
-            if not front:side='R' if sign<0 else 'L'
-        else:
-            left=[0,27,43,17][id]
-            span=[25,25,26,26][id]
-        at=left+u*span+v*(len(self.raw)-span)
-        def B(k,tail=0):return self.b(k.replace('$',side),tail)
-        def diff(k,l=None):
-            return curve(self.rel(k.replace('$',side),l.replace('$',side) if l else None),at)
+        f1=f0-advance*duration
+        size=self.size
+        # Reference flexion at contact, mid stance, unweighting, swing and
+        # pre-strike. Columns are inclinations of segments from plumb and toe
+        # inclination from horizontal. Constants are in degrees.
         if front:
-            if h:
-                upper=diff('FrontUpLeg_$','FrontLeg_$')
-                fore=diff('FrontLeg_$','FrontPaw_$')
-                foot=diff('FrontPaw_$')
-                heel=B('FrontPaw_$')
+            if gait=='trot':
+                profile=[[42,12,39,34,0],[27,-32,23,21,0],[10,-58,-4,-1,0],
+                         [10,-64,-10,-20,-25],[13,-60,12,-28,-48],
+                         [17,-48,32,1,-29],[28,-27,46,31,-16],[39,3,44,41,0]]
+                rear,reach,high=-.082,.071,.091
+            elif h:
+                profile=[[41,6,45,36,0],[25,-41,24,17,0],[7,-64,-17,-21,0],
+                         [6,-70,-19,-44,-43],[12,-70,-4,-46,-60],
+                         [26,-45,27,-16,-41],[42,-4,63,46,-12],[49,23,64,59,1]]
+                rear,reach,high=-.075,.062,.105
+            elif gait=='boar':
+                profile=[[42,-12,44,37,0],[29,-41,19,14,0],[7,-58,-11,-11,0],
+                         [6,-69,-15,-29,-29],[5,-67,6,-36,-52],
+                         [21,-42,33,12,-31],[32,-19,42,30,-15],[42,-4,54,46,4]]
+                rear,reach,high=-.077,.091,.121
+            elif gait=='roe':
+                profile=[[41,9,38,33,0],[27,-33,24,15,0],[10,-60,-5,-12,0],
+                         [8,-68,-20,-43,-35],[8,-71,26,-32,-53],
+                         [22,-53,43,-17,-54],[32,-28,53,6,-17],[45,13,51,43,3]]
+                rear,reach,high=-.134,.129,.256
             else:
-                upper=diff('FrontUpperLeg.$','FrontLowerLeg.$')
-                fore=diff('FrontLowerLeg.$','IKFrontLeg.$')
-                foot=diff('IKFrontLeg.$','FF.$')
-                heel=B('IKFrontLeg.$')
-            # The source has no separate metacarpal. Articulate our longer
-            # carpus between the source's radius and the tip of its paw.
-            x[:,p]=D*np.clip(upper*.42,-32,23)
-            x[:,p+1]=D*np.clip(upper*.78,-63,68)
-            x[:,p+2]=D*np.clip(fore*.86,-61,64)
-            x[:,p+3]=D*np.clip(.7*fore+.41*foot,-93,57)
-            x[:,p+4]=D*np.clip(.59*foot,-73,15)
-            lift=curve(heel[:,1],at)-(.35 if h else .216)
+                profile=[[44,9,43,37,0],[27,-32,25,25,0],[11,-66,-13,-10,0],
+                         [4,-74,-22,-48,-46],[6,-74,-5,-63,-72],
+                         [20,-56,30,-15,-42],[35,-24,57,38,-13],[45,18,60,54,0]]
+                rear,reach,high=-.148,.169,.176
         else:
-            if h:
-                thigh=diff('BackUpLeg_$','BackLeg_$')
-                shin=diff('BackLeg_$','BackLeg_$.001')
-                tarsus=diff('BackLeg_$.001','BackPaw_$')
-                foot=diff('BackPaw_$')
-                heel=B('BackPaw_$')
+            if gait=='trot':
+                profile=[[49,-12,32,0],[28,-40,8,0],[2,-64,-13,0],
+                         [-3,-65,-25,-33],[14,-64,-9,-41],
+                         [38,-58,17,-37],[54,-38,37,-25],[60,-15,43,-6]]
+                rear,reach,high=-.085,.06,.114
+            elif h:
+                profile=[[79,-18,65,0],[35,-65,43,0],[-37,-89,-14,-13],
+                         [-62,-89,-41,-85],[-63,-83,-49,-96],
+                         [-45,-92,-33,-87],[47,-85,41,-47],[81,9,79,-4]]
+                rear,reach,high=-.122,.048,.125
+            elif gait=='boar':
+                profile=[[36,-18,27,0],[24,-41,13,0],[-2,-60,-16,0],
+                         [-12,-61,-23,-36],[-11,-68,-30,-57],
+                         [11,-66,-7,-45],[38,-42,18,-23],[52,-9,45,-8]]
+                rear,reach,high=-.087,.077,.118
+            elif gait=='roe':
+                profile=[[45,-18,26,0],[23,-46,5,0],[-1,-57,-16,0],
+                         [-19,-68,-40,-39],[-29,-66,-37,-59],
+                         [4,-69,-27,-69],[40,-55,16,-42],[68,-19,43,-13]]
+                rear,reach,high=-.275,.137,.205
             else:
-                thigh=diff('BackLeg.$','BackUpperLeg.$')
-                shin=diff('BackUpperLeg.$','BackLowerLeg.$')
-                tarsus=diff('BackLowerLeg.$','IKBackLeg.$')
-                foot=diff('IKBackLeg.$','FFB.$')
-                heel=B('IKBackLeg.$')
-            x[:,p]=D*np.clip(thigh*.86,-53,73)
-            x[:,p+1]=D*np.clip(shin*.8,-60,64)
-            x[:,p+2]=D*np.clip(tarsus*.83,-97,63)
-            x[:,p+3]=D*np.clip(.64*foot,-93,11)
-            lift=curve(heel[:,1],at)-(.44 if h else .204)
-        # Ground contact in world space means constant backwards velocity
-        # relative to the animal. Use the original flight trajectory between
-        # take-off and landing, and allow for the different stride lengths.
-        foot=self.paws[id]
-        pad=self.r[foot,1]
-        span=advance*duration
-        f0=center+span/2
-        f1=center-span/2
-        z=-curve(heel[:,0],at)
-        if h: scale=.024 if front else .03
-        elif gait=='gallop':scale=.41 if front else .425
-        else:scale=.48 if front else .34
-        z=(z-(np.max(z)+np.min(z))*.5)*scale+center
-        # Blend to contact-velocity tangents to avoid backward snaps on lift.
-        wing=np.minimum(v,1-v)
-        blend=s(0,.205,wing)
-        line=np.where(v<.5,f1-advance*v*(1-duration),f0+advance*wing*(1-duration))
-        target=np.where(phase<=duration,f0-advance*phase,line*(1-blend)+z*blend)
-        y=pad+np.maximum(0,lift)*self.vertical
-        weight=np.where(phase<=duration,1,s(.112,.0,wing))
-        y=pad+(y-pad)*(1-weight)
-        # Extend through the hip and hock at toe-off. A hare in a full
-        # bound brings the hind feet farther aft than the smaller rabbit.
-        if not front and (h or gait=='gallop'):
-            push=s(.0,.245 if h else .17,v)*s(.635 if h else .445,.39 if h else .245,v)
-            target=target*(1-push)+(-.42 if h else -.946)*push
-            y=y*(1-push)+(.088 if h else .207)*push
-            for j,deg in enumerate(([-69,-86,-42,-37] if h else [-36,-69,-38,-53])):
-                x[:,p+j]=x[:,p+j]*(1-push)+push*(deg-(self.phi[p+j+1] if j!=3 else 82))*D
-        if front and h:
-            # Keep the elbows below the shoulder in the extended flight.
-            lift_f=s(.315,.462,v)*s(.884,.67,v)
-            for j,deg in enumerate([45,8,66,55,60]):
-                bind=self.phi[p+j+1] if j!=4 else 82
-                x[:,p+j]=x[:,p+j]*(1-lift_f)+lift_f*(deg-bind)*D
+                profile=[[51,-8,29,0],[25,-36,3,0],[-12,-60,-25,0],
+                         [-29,-68,-38,-54],[-34,-68,-41,-70],
+                         [-11,-78,-17,-59],[31,-67,25,-36],[66,-10,58,-11]]
+                rear,reach,high=-.258,.125,.211
+        # A periodised cubic avoids plateaus from clamping a joint angle.
+        steps=[0,.5,1,1.12,1.255,1.456,1.665,1.846,2]
+        vals=np.asarray(profile+[profile[0]],float)
+        key=CubicSpline(steps,vals,bc_type='periodic')(u+v)
+        bind=self.phi[p+1:foot+1]
+        key[:,:-1]-=bind
+        blend=s(.005,.15,v)*s(1,.875,v)
+        if gait in ['roe','fox','gallop','trot','bound']:
+            side='L' if id%2==0 else 'R'
+            if h:
+                src_start,span=(20,4) if front else (28,10)
+                chain=(['FrontUpLeg_$','FrontLeg_$','FrontPaw_$'] if front else
+                       ['BackUpLeg_$','BackLeg_$','BackLeg_$.001','BackPaw_$'])
+            else:
+                if gait=='roe':
+                    src_start,span=[22,19,14,11][id],[5,5,6,6][id]
+                elif gait=='trot':
+                    src_start,span=[0,27,43,17][id],[25,25,26,26][id]
+                else:
+                    src_start,span=[0,5,14,16][id],[8,8,6,6][id]
+                chain=(['FrontUpperLeg.$','FrontLowerLeg.$','IKFrontLeg.$'] if front else
+                       ['BackLeg.$','BackUpperLeg.$','BackLowerLeg.$','IKBackLeg.$'])
+            at=src_start+u*span+v*(len(self.raw)-span)
+            ratio=blend*(.39 if gait=='roe' else .17 if h else .13)
+            for i in range(len(chain)-1):
+                k=i+int(front)
+                rot=curve(self.rel(chain[i].replace('$',side),chain[i+1].replace('$',side)),at)
+                key[:,k]+=np.clip(rot-key[:,k],-36,36)*ratio
+        if gait in ['roe','boar']:
+            swing_x=.5-.5*np.cos(np.clip((v-.14)/.7,0,1)*np.pi)
+            swing_y=np.maximum(0,np.sin(v*np.pi))**1.45
+        else:
+            sx,sy,q=tracking.swing(id,gait,v)
+            # Pull the pads aft before protraction. Tune the time in the air
+            # independently from the contact speed. A hare holds its hind feet
+            # swept back until the forefeet land.
+            a,b=(.135,.865) if front else (.19,.88)
+            if gait=='trot':a,b=.11,.88
+            if h and not front:a,b=.36,.896
+            ease=.5-.5*np.cos(np.clip((v-a)/(b-a),0,1)*np.pi)
+            swing_x=sx*.71+ease*.29
+            swing_y=sy*.65+.35*np.sin(v*np.pi)
+            if h:
+                swing_y=(.32*sy+.68*np.sin(v*np.pi)**1.35) if front else (.6*sy+.4*np.sin(v*np.pi)**1.5)
+            if not (h and front):
+                # Correct the ankle with the measured direction of the wrist
+                # or hock into the toe. Limit the effect of ambiguous feet.
+                key[:,-2]+=np.clip(q/D-key[:,-2]-bind[-1],-37,37)*blend*.46
+        x[:,p:foot+1]=key*D
+        lo=f1+rear*(size if not h else 1.)
+        hi=f0+reach*(size if not h else 1.)
+        arc=lo+(hi-lo)*swing_x
+        # Hermite blend into constant ground velocity and a rounded toe-off.
+        width=.17 if h else .155
+        turn=advance*(1-duration)
+        out=f1-turn*v/(1+v*turn/(f1-lo))
+        ins=f0+turn*(1-v)/(1+(1-v)*turn/(hi-f0))
+        arc=out+(arc-out)*s(0,width,v)
+        arc=ins+(arc-ins)*s(1,1-width,v)
+        target=np.where(phase<=duration,f0-advance*phase,arc)
+        weight=np.where(phase<=duration,1,s(.057,0,np.minimum(v,1-v)))
+        height=high*(size if not h else 1)
+        y=pad+height*swing_y*s(0,.154,v)*s(1,.85,v)
         return join([target,y]),weight
-
     def solve(self,gait):
         h=self.hare
-        if h:
-            starts=[.584,.624,.858,.869]
-            durations=[.105,.105,.167,.167]
-            advance=1.89
-            centers=[.143,.152,-.082,-.087]
-        elif gait=='gallop':
-            starts=[0,.123,.629,.507]
-            durations=[.16,.16,.152,.152]
-            advance=3.96
-            centers=[.381,.425,-.303,-.266]
-        else:
-            starts=[0,.5,.5,0]
-            durations=[.324,.324,.314,.314]
-            advance=1.88
-            centers=[.365,.365,-.352,-.352]
+        spec=tracking.strides[gait]
+        starts=spec['strike']
+        durations=spec['stance']
+        advance=spec['stride']
         self.body(gait)
-        vals=[self.fit_leg(i,gait,starts[i],durations[i],advance,centers[i]) for i in range(4)]
-        ref=gaussian_filter1d(self.frame,1.15,axis=0,mode='wrap')
+        vals=[self.fit_leg(i,gait,starts[i],durations[i],advance,spec['touch'][i]) for i in range(4)]
+        ref=gaussian_filter1d(self.frame,1.45,axis=0,mode='wrap')
         pos=np.stack([a[0] for a in vals],axis=1)
         contact=join([a[1] for a in vals])
+        # Exact diagonal symmetry in trot and simultaneous hind thrust during
+        # the bound. Keep the two staggered contacts of a rotary gallop.
+        mirror=np.r_[0:11,16:21,11:16,25:29,21:25,29:31]
+        if gait=='trot':
+            ref=(ref+np.roll(ref[:,mirror],N//2,axis=0))*.5
+        if h:
+            ref[:,21:25]=ref[:,25:29]=.5*(ref[:,21:25]+ref[:,25:29])
+
         # Relative bend limits on scapula, elbow, carpus, toes, stifle and
         # hock. Angles are measured from a vertical line towards the muzzle.
         rules=[]
@@ -255,7 +299,7 @@ class Motion:
         phi[self.paws]=82
         low=(lo-phi[b]+phi[a])*D
         high=(hi-phi[b]+phi[a])*D
-        w=np.array([5,6,6,8,7,5,4,4,5,5,5]+[1.9,.85,.85,.78,.65]*2+[.9,1,.75,.7]*2+[22,18])
+        w=np.array([8,8,8,10,9,6,4,4,5,5,5]+[2.15,1.26,1.1,1.18,.92]*2+[1.4,1.5,1.2,1.1]*2+[35,28])
         # Bound segment inclinations as well as relative joint flexion.
         cap=np.full((2,29),0.0)
         cap[0]=-175;cap[1]=175
@@ -272,14 +316,14 @@ class Motion:
         reg[:,self.paws]+=contact**2*125
         ref[:,self.paws]*=1-contact
         W1=np.array([.78]*3+[.14]*8+[.23]*18+[4,3])**2
-        W2=np.array([19]*3+[1.95]*8+[6,6,5,5,5]*2+[6]*8+[36,37])**2
+        W2=np.array([38]*3+[12]*8+[10,10,11,11,11]*2+[11]*8+[77,96])**2
         scale=self.size
         target_w=np.zeros((N,4,2))
-        target_w[:,:,0]=(3.8+contact*44)**2/scale**2
-        target_w[:,:,1]=(6.6+contact*83)**2/scale**2
+        target_w[:,:,0]=(7.5+contact*63)**2/scale**2
+        target_w[:,:,1]=(10.2+contact*101)**2/scale**2
         front=self.paws
-        tip=[.055,.055,.053,.053] if h else [.066,.066,.059,.059]
-        near=[-.009]*4 if h else [-.021]*4
+        tip=[.049,.049,.048,.048] if h else np.ones(4)*(.04 if gait=='roe' else .066)*scale
+        near=[-.009]*4 if h else np.ones(4)*-.021*scale
         def energy(q):
             x=q.reshape(N,31)
             r=x-ref
@@ -320,7 +364,7 @@ class Motion:
                 g[:,front]+=e*c*(ca*toe+sa*pad)
             # Check that the calcaneus never digs below the surface.
             rails=[14,19,23,27]
-            clear=np.array([.037,.037,.026,.026]) if h else np.array([.084,.084,.085,.085])
+            clear=np.array([.037,.037,.026,.026]) if h else np.array([.084,.084,.085,.085])*scale
             hock=np.minimum(P[:,rails,1]-clear,0)
             E+=(hock*hock*2500/scale**2).sum()
             dp[:,rails,1]+=hock*2500/scale**2
@@ -339,6 +383,8 @@ class Motion:
         res=minimize(objective,(ref/mult).ravel(),jac=True,method='L-BFGS-B',
                      options={'maxiter':500,'ftol':.000000016,'maxcor':12})
         x=res.x.reshape(N,31)*mult
+        if gait=='trot':x=(x+np.roll(x[:,mirror],N//2,axis=0))*.5
+        if h:x[:,21:25]=x[:,25:29]=(x[:,21:25]+x[:,25:29])*.5
         world,V=self.xy(x)
         dev=np.abs(world[:,self.paws]-pos)[contact>.96]
         print(gait,'cost',round(res.fun,2),'n',res.nit,'plant error mm',np.round(dev.max(axis=0)*1000,1),'mean',np.round(dev.mean(axis=0)*1000,2))
@@ -447,6 +493,9 @@ if __name__=='__main__':
     save('trot',wolf.solve('trot'))
     save('gallop',wolf.solve('gallop'))
     save('bound',hare.solve('bound'))
+    for species in ('roe','boar','fox'):
+        creature=Motion(species)
+        save(species,creature.solve(species))
     for clip,label,n in [('Idle','rest',36),('Idle_2_HeadLow','sniff',62),('Eating','eat',61),('Attack','strike',33),('Gallop_Jump','vault',45)]:
         save(label,wolf.gesture(clip,n))
     for key in ['listen','sit','feed']:

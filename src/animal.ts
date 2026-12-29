@@ -1,14 +1,15 @@
 import * as T from 'three'
 import {binary,maps} from './assets.ts'
 import {type Hunt} from './hunt.ts'
+import {fauna,resting,preyWeight,pivotStride,type Species} from './fauna.ts'
 import {Locomotion,parent} from './motion.ts'
 import {smooth,clamp,random,delta,bearing,mix} from './math.ts'
 import {ground} from './terrain.ts'
 const V=T.Vector3
 
 
-function skin(hare:boolean,low=false) {
-  const b=binary((hare?'hare':'wolf')+(low?'-low':'')+'.skin')
+function skin(kind:Species,low=false) {
+  const b=binary(kind+(low?'-low':'')+'.skin')
   const [nv,ni,nj]=new Uint32Array(b,0,3)
   const joints=new Float32Array(b,12,nj*4)
   const rest=Array.from({length:nj},(_,i)=>new V().fromArray(joints,i*4+1))
@@ -25,8 +26,9 @@ function skin(hare:boolean,low=false) {
 
 // Guard hair geometry inherits the weights of its root. Comb backward over
 // the saddle, toward the brisket on the chest and down toward the tail tip.
-function coat(base:T.BufferGeometry,hare:boolean){
-  const n=hare?5800:40700
+function coat(base:T.BufferGeometry,kind:Species){
+  const hare=kind==='hare'
+  const n={wolf:40700,hare:5800,fox:16800,boar:23600,roe:12500}[kind]
   const p=new Float32Array(n*9),nm=new Float32Array(n*9)
   const c=new Uint8Array(n*9),uv=new Uint16Array(n*6)
   const ids=new Uint8Array(n*12),w=new Uint8Array(n*12)
@@ -54,7 +56,8 @@ function coat(base:T.BufferGeometry,hare:boolean){
             ear?.28:isTail?.3:bone>=11?.04:root.z<-.35?.47:1)
     dir.addScaledVector(normal,-normal.dot(dir)).normalize().addScaledVector(normal,.25+.55*rng()).normalize()
     side.crossVectors(normal,dir).normalize().applyAxisAngle(dir,(rng()-.5)*2)
-    const length=(hare?.010:ear?.011:bone>=11?.013:isTail?.046:.029)*(.36+.92*rng())
+    const coatScale=kind==='roe'?.47:kind==='fox'?.62:kind==='boar'?.84:1
+    const length=coatScale*(hare?.010:ear?.011:bone>=11?.013:isTail?.046:.029)*(.36+.92*rng())
     const width=length*(.021+.059*rng())
     const br=.72+.27*rng()
     // Interpolate weights at the actual root on the triangle. A nearest
@@ -102,7 +105,9 @@ export class Creature {
   group=new T.Group()
   mesh:T.SkinnedMesh
   fur:T.SkinnedMesh
-  hare:boolean
+  kind:Species
+  get hare(){return this.kind==='hare'}
+  get size(){return this.kind==='wolf'?1:fauna[this.kind].scale}
   bones:T.Bone[]
   rest:T.Vector3[]
   eyes:T.Mesh[]=[]
@@ -116,12 +121,13 @@ export class Creature {
     this.mesh.material=low?this.fast:this.full
     for(const node of this.bones[4].children)node.visible=!low
   }
-  constructor(hare=false){
-    this.hare=hare
-    const {mesh,rest}=skin(hare)
+  constructor(input:Species|boolean='wolf'){
+    const kind=typeof input==='boolean'?input?'hare':'wolf':input
+    this.kind=kind
+    const {mesh,rest}=skin(kind)
     this.rest=rest
-    const tex=hare?maps.hare:maps.pelt
-    const material=new T.MeshPhongMaterial({map:tex,color:hare?0xffffff:0xefeff4,specular:0x151219,shininess:12})
+    const tex=kind==='wolf'?maps.pelt:maps[kind]
+    const material=new T.MeshPhongMaterial({map:tex,color:this.hare?0xffffff:0xefeff4,specular:0x151219,shininess:12})
     // Subtle warm forward scattering at the silhouette, over the cool skylight.
     material.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -129,7 +135,7 @@ export class Creature {
         outgoingLight += vec3(.38,.235,.12)*rim*smoothstep(-.4,.85,normal.y);
         #include <opaque_fragment>`)
     }
-    this.basic=skin(hare,true).mesh
+    this.basic=skin(kind,true).mesh
     this.detailed=mesh
     this.full=material
     this.fast=new T.MeshBasicMaterial({map:tex,color:0xd9dce1})
@@ -155,7 +161,7 @@ export class Creature {
       shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
         '#include <normal_fragment_begin>\nif(!gl_FrontFacing)normal*=-1.;')
     }
-    this.fur=new T.SkinnedMesh(coat(mesh,hare),furmat)
+    this.fur=new T.SkinnedMesh(coat(mesh,kind),furmat)
     this.fur.receiveShadow=true
     this.fur.frustumCulled=false
     this.fur.bind(this.mesh.skeleton,new T.Matrix4())
@@ -165,15 +171,33 @@ export class Creature {
   }
   details(){
     const hare=this.hare
-    const s=hare?.00046:.001055,ax=hare?800:810
+    const [s,ax,floor]={
+      wolf:[.001055,810,1000],hare:[.00046,800,1000],roe:[.00107,848,1010],
+      boar:[.000808,932,1001],fox:[.000607,699,955]
+    }[this.kind]
     const head=this.bones[4]
     const ell=(x:number,y:number,z:number,rx:number,ry:number,rz:number,tint:number,gloss=0)=>{
       const obj=new T.Mesh(new T.SphereGeometry(1,16,10),new T.MeshPhongMaterial({
         color:tint,specular:gloss?0xaaaaaa:0x090909,shininess:gloss||13}))
       obj.scale.set(rz*s,ry*s,rx*s)
-      obj.position.set(z*s,(1000-y)*s,(x-ax)*s).sub(this.rest[4])
+      obj.position.set(z*s,(floor-y)*s,(x-ax)*s).sub(this.rest[4])
       head.add(obj)
       return obj
+    }
+    if(this.kind!=='wolf'&&!hare){
+      const dog=this.kind==='fox',deer=this.kind==='roe'
+      const [x,y,z,rx,ry]=dog?[158,213,62,13,10]:deer?[336,172,66,16,10]:[258,283,110,13,10]
+      if(dog)ell(42,284,0,14,12,25,0x211c1e,30)
+      else if(deer)ell(226,233,0,14,14,29,0x252326,38)
+      else ell(46,479,0,27,34,52,0x554847,15).rotation.z=.64
+      for(const sign of [-1,1]){
+        this.eyes.push(ell(x,y,z*sign,rx,ry,9,0x1e1514,45))
+        this.eyes.push(ell(x-2,y,(z+6)*sign,rx*.74,ry*.85,5,dog?0xbd6c27:0x583119,24))
+        this.eyes.push(ell(x-3,y,(z+10)*sign,dog?2.8:rx*.56,dog?6.6:5,3,0x0b0908,66))
+        this.eyes.push(ell(x-5,y-3,(z+12)*sign,1.9,1.45,1.8,0xebefff))
+        if(!dog&&!deer)ell(28,471,sign*27,12,14,9,0x130e0c)
+      }
+      return
     }
     if(!hare){
       ell(34,282,0,23,17,35,0x211e21,24)
@@ -195,63 +219,128 @@ export class Creature {
   }
   motion=new Locomotion()
   private plane=new T.Quaternion()
-  private axis=new V()
-  private pass(first:number,end:number,amount:number){
+  private ray=new V()
+  private target=new V()
+  private lane(first:number,end:number,offset:number){
+    // Offset each segment by a fixed share of the lane, using a rotation.
+    // Dividing by hip-to-toe distance when the limb folds makes feet jerk
+    // outwards and then snap back. Link lengths here are constant.
     const b=this.bones,r=this.rest
-    const a=b[first].position,e=b[end].position
-    const dy=e.y-a.y,dz=e.z-a.z
-    // Rotate a whole limb about the shoulder or hip, preserving its bend.
-    this.axis.set(0,dz,-dy)
-    const radius=this.axis.length()
-    this.plane.setFromAxisAngle(this.axis.normalize(),clamp(amount/Math.max(.14,radius),-.32,.32))
-    for(let i=first;i<=end;i++){
-      if(i!==first)b[i].position.copy(r[i]).sub(r[i-1]).applyQuaternion(b[i-1].quaternion).add(b[i-1].position)
+    for(let i=first;i<end;i++){
+      const v=this.ray.copy(r[i+1]).sub(r[i]).applyQuaternion(b[i].quaternion)
+      const deltaX=offset*(i===first?.27:i===first+1?.46:.27)
+      const x=v.x+deltaX
+      const yz=Math.sqrt(Math.max(0,(v.lengthSq()-x*x)/(v.y*v.y+v.z*v.z)))
+      this.target.set(x,v.y*yz,v.z*yz)
+      b[i+1].position.copy(this.target).add(b[i].position)
+      this.plane.setFromUnitVectors(v.normalize(),this.target.normalize())
       b[i].quaternion.premultiply(this.plane)
     }
   }
   private foot=new V()
+  private arcFoot=new V()
+  private arcDistal=new V()
+  private arcAim=new V()
+  private arcBend=new V()
+  private arcOld=new V()
+  // On a pivot, rotating a normal trot about the body would drag all four
+  // feet in circles. Counter-rotate a planted diagonal relative to the body
+  // and lift the other diagonal across the next arc. The two-link solve
+  // leaves each elbow and stifle on its own side of the bend plane.
+  private pivot(phase:number,weight:number,sign:number){
+    const b=this.bones,r=this.rest
+    const align=(i:number,vector:T.Vector3)=>{
+      const link=this.ray.copy(r[i+1]).sub(r[i]).applyQuaternion(b[i].quaternion)
+      const length=link.length()
+      this.plane.setFromUnitVectors(link.normalize(),vector.normalize())
+      b[i].quaternion.premultiply(this.plane)
+      b[i+1].position.copy(b[i].position).addScaledVector(vector,length)
+    }
+    for(let i=0;i<4;i++){
+      const fore=i<2,last=fore?15+i*5:24+(i-2)*4,from=last-3
+      const q=(phase+.26+(i===0||i===3?0:.5))%1
+      const swing=clamp((q-.52)/.48)
+      const lift=Math.sin(swing*Math.PI)**2
+      const theta=sign*pivotStride*(q-.26-smooth(0,1,swing))
+      const x=(i%2===0?-1:1)*(fore?.128:.171)
+      const z=r[last].z
+      const foot=this.arcFoot.set(x*Math.cos(theta)+z*Math.sin(theta),
+        r[last].y+(fore?.067:.072)*lift,z*Math.cos(theta)-x*Math.sin(theta))
+      foot.lerp(b[last].position,1-weight)
+      const base=b[from].position
+      const distal=this.arcDistal.subVectors(b[last].position,b[last-1].position)
+      distal.applyAxisAngle(this.target.set(1,0,0),-weight*(fore?.046+.45*lift:.12*lift))
+      const aim=this.arcAim.copy(foot).sub(distal).sub(base)
+      const l0=r[from+1].distanceTo(r[from]),l1=r[from+2].distanceTo(r[from+1])
+      const distance=clamp(aim.length(),Math.abs(l0-l1)+.001,l0+l1-.001)
+      const along=(l0*l0-l1*l1+distance*distance)/(2*distance)
+      aim.normalize()
+      const bend=this.arcBend.subVectors(b[from+1].position,base)
+      const old=this.arcOld.subVectors(b[from+2].position,base).normalize()
+      bend.addScaledVector(old,-bend.dot(old))
+      bend.addScaledVector(aim,-bend.dot(aim)).normalize()
+      const elbow=bend.multiplyScalar(Math.sqrt(Math.max(0,l0*l0-along*along))).addScaledVector(aim,along)
+      const shin=aim.multiplyScalar(distance).sub(elbow)
+      align(from,elbow)
+      align(from+1,shin)
+      align(from+2,distal)
+      b[last].rotation.y+=theta*weight
+      b[last].rotation.x-=lift*weight*.2
+    }
+  }
   private clearance(last:number,flat:boolean){
     const foot=this.foot.copy(this.bones[last].position).applyQuaternion(this.group.quaternion).add(this.group.position)
     // A compact toe pad rolls forward as the wrist leaves the snow.
-    const tip=this.hare?.046:.056
+    const tip=this.hare?.046:this.kind==='roe'?.032:.056*this.size
     const inclination=this.bones[last].rotation.x
     const pad=this.rest[last].y
     const height=pad*Math.cos(inclination)+Math.max(0,-tip*Math.sin(inclination))
     return foot.y-(flat?0:ground(foot.x,foot.z))-height
   }
-  private plant(flat:boolean){
+  private plant(flat:boolean,legs?:number[],moving=0){
     const b=this.bones,r=this.rest
-    const size=this.hare?.35:1
+    const size=this.size
     const paws=[15,20,24,28]
     // Remember which paws the clip planted before correcting any of them.
-    const supports=paws.map(last=>{
+    const supports=paws.map((last,j)=>{
       const y=b[last].position.y-r[last].y
-      return smooth(size*.032,size*.002,y)
+      const auto=smooth(size*.032,size*.002,y)
+      if(!legs||moving<=0)return auto
+      const clock=legs[j]
+      const swing=Math.min(clock-1,2-clock)
+      const support=smooth(.16,.009,swing)*mix(1,auto,.74*smooth(.005,.097,swing))
+      return mix(auto,support,moving)
     })
-    if(!flat){
+    // At gait changes the torso and a recovering foot may be at different
+    // phases. Keep that paw off the ground in the middle of the swing.
+    const airborne=legs?.map(q=>q<1?0:.04*moving*smooth(.06,.32,Math.min(q-1,2-q)))
+    if(!flat||moving>0){
       // Fit a tangent line through the load-bearing paws on convex banks.
       // Weight by the clip's contact envelope to avoid snapping at toe-off.
       let mass=0,lever=0,error=0,lever2=0,torque=0
       for(let j=0;j<4;j++){
-        const w=supports[j]
+        const q=legs?.[j]??.5
+        const swing=q>1?Math.min(q-1,2-q):-Math.min(q,1-q)*.19
+        const underlying=smooth(.04*size,.004*size,b[paws[j]].position.y-r[paws[j]].y)
+        const w=supports[j]*(1-(1-underlying)*smooth(-.02,.087,swing))
         if(w===0)continue
         const reach=-b[paws[j]].position.z
-        const depth=this.clearance(paws[j],false)
+        const depth=this.clearance(paws[j],flat)
         mass+=w
         error+=w*depth
         lever+=w*reach
         lever2+=w*reach*reach
         torque+=w*depth*reach
       }
-      const tilt=(lever*error-mass*torque)/(.036*size*size+mass*lever2-lever*lever)
-      const raise=-(error+lever*tilt)/(.22+mass)
+      const tilt=(lever*error-mass*torque)/((.036+moving*.072)*size*size+mass*lever2-lever*lever)
+      const raise=-(error+lever*tilt)/(.22+moving*.34+mass)
       this.group.rotation.x+=clamp(tilt,-.098,.098)
       this.group.position.y+=clamp(raise,-.06*size,.06*size)
     }
     for(let iter=0;iter<3;iter++){
       let deepest=-Infinity,worst=0
       for(const [index,last] of paws.entries()){
-        const clearance=this.clearance(last,flat)
+        const clearance=this.clearance(last,flat)-(airborne?.[index]??0)
         const loading=supports[index]
         // A soft constraint only near contact. In midair retain the source
         // animation. Slopes change the foot height, never the segment scale.
@@ -286,42 +375,66 @@ export class Creature {
     }
   }
   animate(hunt:Hunt,t:number,flat=false){
-    const hare=this.hare,a=hare?hunt.hare:hunt.wolf
-    const feeding=hunt.phase==='feeding'||hunt.phase==='won'
-    const p=this.motion.animate(hunt,t,hare)
+    const kind=this.kind,hare=this.hare,wolf=kind==='wolf'
+    const a=wolf?hunt.wolf:hunt.animals[kind]
+    const feeding=(hunt.phase==='feeding'||hunt.phase==='won')&&(wolf||kind===hunt.target)
+    const p=this.motion.animate(hunt,t,kind)
     const b=this.bones,r=this.rest
     const gnd=flat?0:ground(a.x,a.z)
     const c=Math.cos(a.yaw),s=Math.sin(a.yaw)
     const dy=(f:number,right=0)=>flat?0:ground(a.x+s*f+c*right,a.z-c*f+s*right)-gnd
-    const half=hare?.139:.35
+    const half=hare?.139:.35*this.size
     const pitch=clamp(Math.atan2(dy(half)-dy(-half),half*2),-.42,.42)
     const cross=clamp(Math.atan2(dy(0,.17)-dy(0,-.17),.34),-.32,.32)
-    const speed=smooth(.03,hare?2:1.75,feeding?(hunt.contact?.[hare?'hare':'wolf']?.speed??0):a.speed)
+    const travel=feeding?(hunt.contact?.[wolf?'wolf':'quarry']?.speed??0):a.speed
+    const speed=(wolf?smooth(.03,1.75,travel):preyWeight(travel,hunt.animals[kind]))
       *(feeding?1-smooth(0,.38,hunt.finishTime):1)
-    const lean=clamp(-a.turn*(hare?.024:.062)*speed,-.185,.185)
+    const lean=clamp(-a.turn*(hare?.036:.062)*speed,-.2,.2)
     // Rotate about the surface at the feet. Offsets and all bone vectors
     // keep their length, including during blends between gaits.
     const settle=feeding?smooth(0,.35,hunt.finishTime):0
-    const air=feeding?(hunt.contact?.[hare?'hare':'wolf']?.lift??0)*(1-settle):a.lift
+    const air=feeding?(hunt.contact?.[wolf?'wolf':'quarry']?.lift??0)*(1-settle):a.lift
     this.group.position.set(a.x,gnd+air,a.z)
     this.group.rotation.set(pitch,-a.yaw,cross+lean,'YXZ')
-    if(hare&&feeding){
+    if(!wolf&&feeding){
       const w=hunt.wolf
-      const x=w.x+.63*Math.sin(w.yaw),z=w.z-.63*Math.cos(w.yaw)
+      const bite=fauna[kind].bite-.01
+      const x=w.x+bite*Math.sin(w.yaw),z=w.z-bite*Math.cos(w.yaw)
       const fall=hunt.contact?settle:1
-      const dest=(flat?0:ground(x,z))+.088
-      this.group.position.set(hunt.contact?a.x:x,mix(gnd+air,dest,fall),hunt.contact?a.z:z)
-      this.group.rotation.set(pitch*(1-fall),-a.yaw-delta(a.yaw,w.yaw+1.18)*fall,
-                              mix(cross+lean,1.5,fall),'YXZ')
+      const {center,forward}=resting[kind]
+      const anchorX=hunt.contact?a.x:x,anchorZ=hunt.contact?a.z:z
+      const yaw=a.yaw+delta(a.yaw,w.yaw+1.18)*fall
+      const roll=-Math.PI*.5*fall,spread=-Math.sin(roll)
+      const c=Math.cos(yaw),s=Math.sin(yaw)
+      const base=flat?0:ground(anchorX,anchorZ)
+      const gradient=(dx:number,dz:number)=>flat?0:Math.atan2(
+        ground(anchorX+dx*.22,anchorZ+dz*.22)-ground(anchorX-dx*.22,anchorZ-dz*.22),.44)
+      const slope=clamp(gradient(s,-c),-.4,.4)
+      const bank=clamp(gradient(c,s),-.32,.32)
+      // Roll around the torso, with the feet on the far side of the wolf.
+      // The ground pivot alone would displace a roe by over half a metre.
+      this.group.rotation.set(mix(pitch,slope,fall),-yaw,mix(cross+lean,bank,fall),'YXZ')
+      this.group.position.set(-center*spread,fauna[kind].fall*spread,forward*fall)
+        .applyQuaternion(this.group.quaternion)
+      this.group.position.x+=anchorX
+      this.group.position.y+=base+air
+      this.group.position.z+=anchorZ
+      this.group.rotation.z+=roll
     }
     let look=0
-    if(hare)look=(1-speed)*.23*Math.sin(t*1.6)*(1-hunt.alert)
+    if(!wolf){
+      const alert=hunt.animals[kind].alert
+      const turn=clamp(delta(a.yaw,bearing(a,hunt.wolf)),-.83,.83)
+      look=(1-settle)*(1-speed)*(.23*Math.sin(t*1.6)*(1-alert)-.65*turn*alert)
+    }
     else{
       const seeking=smooth(3.21,2.2,hunt.sniff)*smooth(.12,.76,hunt.sniff)
       const point=clamp(delta(a.yaw,bearing(a,hunt.sensedAt)),-.8,.8)
       look=-point*seeking-a.turn*.09*(1-settle)+.106*Math.sin(t*.89)*(1-speed)*(feeding?.26:1)
     }
-    const bend=-a.turn*.034*speed
+    // The forequarters lead the turn. The pelvis follows the heading lag
+    // of the previous bound while the outside feet take a wider arc.
+    const bend=-a.turn*(hare?.039:.034)*speed
     b[0].position.copy(r[0])
     b[0].position.y+=p[30]
     b[0].position.z-=p[29]
@@ -334,6 +447,7 @@ export class Creature {
         const twitch=Math.pow(Math.max(Math.sin(t*2.23+i*2.1),0),19)
         tilt+=twitch*.14
         roll=(i===7?1:-1)*(-.063+twitch*.105)
+        if(hare)roll+=clamp(a.turn*.031,-.108,.108)*speed
       }
       if(i>=8&&i<=10&&!hare){
         yaw=.17*Math.sin(t*2-i*.47)-a.turn*.15*(1-settle)
@@ -343,22 +457,32 @@ export class Creature {
       b[i].rotation.set(tilt,yaw,roll,'YXZ')
     }
     if(speed>0){
-      for(const side of [0,1]){
-        const front=12+5*side,hind=21+4*side
-        const reach=b[front+3].position
-        const wrist=b[front+2].position
-        const foot=b[hind+3].position
+      const gallop=wolf?hunt.contact?.gallop??hunt.gallop:1
+      const split=hare?.8:kind==='boar'?.59:kind==='roe'?.42:.37
+      const phase=a.cycle
+      // The hind feet pass outside the forefeet. The path is locked to the
+      // stride before the limbs approach each other, even on uneven terrain.
+      const sweep=.5+.5*Math.cos((phase-split)*2*Math.PI)
+      for(let side=0;side<2;side++){
         const sign=side===0?-1:1
-        const crossed=smooth(hare?.20:.37,hare?.10:.135,Math.min(
-          reach.distanceTo(foot),wrist.distanceTo(foot),reach.distanceTo(b[hind+2].position),
-          wrist.distanceTo(b[hind+2].position)))*speed
-        if(crossed>.001){
-          this.pass(front,front+3,-sign*(hare?.013:.027)*crossed)
-          this.pass(hind,hind+3,sign*(hare?.052:.097)*crossed)
-        }
+        const local=.5+.5*Math.cos((phase-.44-.5*side)*2*Math.PI)
+        const drift=mix(.6+.4*local,.58+.42*sweep,gallop)*speed*this.size
+        const front=12+5*side,hind=21+4*side
+        const narrow=hare?.045:kind==='roe'?.023:kind==='fox'?.037:.034
+        const wide=hare?.098:kind==='roe'?.038:kind==='fox'?.059:kind==='boar'?.063:.062
+        const sideStep=hare?clamp(-a.turn*.0028,-.012,.012)*speed:0
+        this.lane(front,front+3,-sign*narrow*drift+sideStep)
+        this.lane(hind,hind+3,sign*wide*drift+sideStep*.67)
       }
     }
-    if(air<.006 && !(feeding&&hare))this.plant(flat)
+    if(wolf&&!feeding&&hunt.lunge===0){
+      const weight=smooth(.03,1.75,Math.abs(hunt.pivotSpeed))*smooth(1.85,.1,travel)
+      if(weight>0)this.pivot(hunt.pivotPhase,weight,Math.sign(hunt.pivotSpeed))
+    }
+    if(air<.006 && !(feeding&&!wolf)){
+      const weight=wolf&&!feeding&&hunt.lunge===0?smooth(1.7,3.8,Math.min(hunt.progressSpeed,a.speed)):0
+      this.plant(flat,weight?a.legs:undefined,weight)
+    }
     const blink=1-.92*smooth(.976,.999,Math.cos(t*1.67))
     for(const e of this.eyes){
       if(!e.userData.height)e.userData.height=e.scale.y

@@ -2,9 +2,10 @@ import * as T from 'three'
 import {type Hunt,type Paw} from './hunt.ts'
 import {type Point, dist, clamp, random, tau, smooth, offset, delta, bearing} from './math.ts'
 import {ground,ice} from './terrain.ts'
+import {fauna,type PreyKind,preyKinds} from './fauna.ts'
 import {type Creature} from './animal.ts'
 
-function stamp(kind:'wolf'|'fore'|'hind'|'contact'|'halo'|'steam'){
+function stamp(kind:'wolf'|'hoof'|'boar'|'fore'|'hind'|'contact'|'halo'|'steam'){
   const c=document.createElement('canvas')
   c.width=c.height=128
   const g=c.getContext('2d')!
@@ -35,7 +36,12 @@ function stamp(kind:'wolf'|'fore'|'hind'|'contact'|'halo'|'steam'){
       grad(64+Math.sin(a)*d,64+Math.cos(a)*d,rng()*21+2,'#ffffff39')
     }
   }else if(kind==='contact'||kind==='halo')grad(64,64,63,'#fff')
-  else if(kind==='wolf'){
+  else if(kind==='hoof'||kind==='boar'){
+    for(const s of [-1,1]){
+      toe(64+s*18,53,kind==='hoof'?13:16,36,-s*.2)
+      if(kind==='boar')toe(64+s*32,93,9,10,-s*.5)
+    }
+  }else if(kind==='wolf'){
     toe(64,85,28,21,0)
     for(const s of [-1,1]){
       toe(64+s*13,36,10,16,s*.12)
@@ -89,6 +95,8 @@ class Decal {
 }
 class Tracks {
   wolf:Decal
+  hoof:Decal
+  boar:Decal
   fore:Decal
   hind:Decal
   contact:Decal
@@ -96,17 +104,18 @@ class Tracks {
   all:Decal[]
   constructor(scene:T.Scene){
     this.wolf=new Decal(scene,'wolf',188,.78,0xc3d2e0)
+    this.hoof=new Decal(scene,'hoof',230,.89,0xe5f0ff)
+    this.boar=new Decal(scene,'boar',200,.93,0xd1e4f7)
     this.fore=new Decal(scene,'fore',190,.91,0xf5f8ff)
     this.hind=new Decal(scene,'hind',190,.91,0xf5f8ff)
     this.glow=new Decal(scene,'halo',200,.39,0xff8a15,true)
-    this.contact=new Decal(scene,'contact',18,.58,0x1d324b)
-    this.all=[this.wolf,this.fore,this.hind,this.glow,this.contact]
+    this.contact=new Decal(scene,'contact',28,.58,0x1d324b)
+    this.all=[this.wolf,this.hoof,this.boar,this.fore,this.hind,this.glow,this.contact]
   }
-  draw(h:Hunt,wolf:Creature,hare:Creature,time:number){
+  draw(h:Hunt,wolf:Creature,actors:Record<PreyKind,Creature>,time:number){
     for(const d of this.all)d.batch.count=0
     const sense=smooth(.03,.44,h.sniff)*smooth(3.83,3.38,h.sniff)
     const range=sense?36:20
-    const travel=dist(h.hare,h.wolf)
     for(let i=h.trail.length-1;i>=0;i--){
       const p=h.trail[i]
       const d=dist(p,h.wolf)
@@ -116,9 +125,12 @@ class Tracks {
       if(p.kind==='wolf')this.wolf.push(p,p.yaw,.166,.201,tone)
       else {
         const far=smooth(2,19,d)
-        if(p.foot>=2)this.hind.push(p,p.yaw,.164+far*.06,.231+far*.13,tone)
+        if(p.kind==='roe')this.hoof.push(p,p.yaw,.109+far*.07,.144+far*.1,tone)
+        else if(p.kind==='boar')this.boar.push(p,p.yaw,.169+far*.06,.186+far*.1,tone)
+        else if(p.kind==='fox')this.wolf.push(p,p.yaw,.108+far*.04,.15+far*.05,tone)
+        else if(p.foot>=2)this.hind.push(p,p.yaw,.164+far*.06,.231+far*.13,tone)
         else this.fore.push(p,p.yaw,.108+far*.04,.151+far*.1,tone)
-        if(sense && p.foot>=2){
+        if(sense && p.kind===h.sensedKind && p.foot>=2){
           const bright=.7+.23*Math.cos(time*4-d*.62)
           const strength=.28+smooth(100,0,h.elapsed-p.time)*.72
           this.glow.push(p,p.yaw,.216+far*.235,.28+far*.29,bright*sense*strength*1.12,.025)
@@ -127,7 +139,17 @@ class Tracks {
     }
     const p=h.wolf
     this.contact.push(p,p.yaw,.94,2.1,1,.031)
-    if(travel<35)this.contact.push(hare.group.position,h.hare.yaw,.69,1.1,1,.036)
+    for(const kind of preyKinds){
+      const actor=actors[kind],a=h.animals[kind]
+      if(!actor.group.visible||dist(a,h.wolf)>35)continue
+      const size=fauna[kind].scale
+      this.contact.push(a,-actor.group.rotation.y,.44+.6*size,.52+1.31*size,1,.036)
+      if(dist(a,h.wolf)>12)continue
+      for(const i of [15,20,24,28]){
+        const paw=new T.Vector3().setFromMatrixPosition(actor.bones[i].matrixWorld)
+        if(paw.y-ground(paw.x,paw.z)<.147*size)this.contact.push(paw,a.yaw,.22*size,.33*size,.69,.021)
+      }
+    }
     for(const i of [15,20,24,28]){
       const foot=new T.Vector3().setFromMatrixPosition(wolf.bones[i].matrixWorld)
       if(foot.y-ground(foot.x,foot.z)<.147)this.contact.push(foot,p.yaw,.22,.33,.7,.021)
@@ -239,9 +261,9 @@ export class Weather {
       this.emit(p.x,y,p.z,-Math.sin(a)*k*(1.1+Math.random()),k*Math.random()*.73,Math.cos(a)*k*1.1,.48,k*(.17+.12*Math.random()))
     }
   }
-  update(h:Hunt,wolf:Creature,hare:Creature,dt:number,size:number){
+  update(h:Hunt,wolf:Creature,actors:Record<PreyKind,Creature>,dt:number,size:number){
     this.clock+=dt
-    this.tracks.draw(h,wolf,hare,this.clock)
+    this.tracks.draw(h,wolf,actors,this.clock)
     for(const o of [this.snow,this.puff]){
       o.material.uniforms.time.value=this.clock
       o.material.uniforms.screenY.value=size

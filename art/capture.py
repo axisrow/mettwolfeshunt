@@ -12,17 +12,20 @@ from mathutils import Vector
 name=sys.argv[-1]
 work=Path('work')
 work.mkdir(exist_ok=True)
-wolf=name=='wolf'
+wolf=name!='hare'
+animal={'roe':'Deer','fox':'Fox','wolf':'Wolf','hare':'Rabbit'}[name]
 if wolf:
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(Path('art/reference/Quaternius-Wolf.glb').resolve()),bone_heuristic='BLENDER')
+    bpy.ops.import_scene.gltf(filepath=str(Path('art/reference/Quaternius-'+animal+'.glb').resolve()),bone_heuristic='BLENDER')
 scene=bpy.context.scene
 arm=next(o for o in scene.objects if o.type=='ARMATURE')
-body=scene.objects['Wolf' if wolf else 'Rabbit']
+body=scene.objects[animal]
 def clip_name(a):
     return a.name.split('|')[1].removesuffix('_AnimalArmature') if wolf else a.name
 actions={clip_name(a):a for a in bpy.data.actions}
 selected=['Walk','Gallop','Gallop_Jump','Idle','Idle_2','Idle_2_HeadLow','Attack','Eating'] if wolf else ['Basic','Running','Jump','Guarding','Sitting.000']
+if name in ('fox','roe'):
+    selected=['Walk','Gallop','Idle','Eating']
 # Capture poses in Blender world coordinates. Use matrix columns for the
 # orientation of terminal bones. Blender's tail heuristic for glTF is different.
 bones=arm.pose.bones

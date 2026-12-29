@@ -16,6 +16,10 @@
   <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.7a1.15 1.15 0 0 1 1.7-1L21 11a1.15 1.15 0 0 1 0 2L7.7 20.3a1.15 1.15 0 0 1-1.7-1Z" stroke="none" fill="currentColor"/></symbol>
   <symbol id="wind" viewBox="0 0 24 24"><path d="M2 8h9a3 3 0 1 0-3-3M2 12h16.5a3 3 0 1 0-3-3M3 16h10a3 3 0 1 1-3 3"/></symbol>
   <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14m0-14L5 19"/></symbol>
+  <symbol id="external" viewBox="0 0 24 24"><path d="M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5M10 14 20 4m-7 0h7v7"/></symbol>
+  <symbol id="youtube" viewBox="0 0 24 24"><path fill-rule="evenodd" stroke="none" fill="currentColor" d="M2.4 5.2C3.9 4.1 8 4 12 4s8.1.1 9.6 1.2C22.9 6.3 23 9.8 23 12s-.1 5.7-1.4 6.8C20.1 19.9 16 20 12 20s-8.1-.1-9.6-1.2C1.1 17.7 1 14.2 1 12s.1-5.7 1.4-6.8ZM10 8v8l6.5-4Z"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="M5 8.5 12 15.5 19 8.5" stroke-width="2.6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11" stroke-width="2.5"/></symbol>
   <symbol id="arrow" viewBox="0 0 24 24"><path d="M4.5 12h15m-6-6 6 6-6 6" stroke-width="2"/></symbol>
   <symbol id="bolt" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m13.5 1-11 13h8.1L9 23l12-14h-9z"/></symbol>
   <symbol id="key" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15.4h8"/></symbol>
@@ -29,26 +33,38 @@
   <header id="place"><svg><use href="#mountain"/></svg><span>Северная тайга</span></header>
   <main>
     <div id="kicker"><svg><use href="#paw"/></svg><span>Зимняя охота</span><i></i></div>
-    <h1>ПО СЛЕДУ</h1>
-    <p>Выследите и поймайте зайца<br>за&nbsp;три минуты.</p>
-    <button class="primary" data-action="start" id="start"><svg><use href="#play"/></svg><span>Начать охоту</span></button>
+    <h1 lang="en"><a href="https://www.youtube.com/@mreflow" target="_blank" rel="noopener noreferrer" title="Открыть YouTube-канал Matt Wolfe в новой вкладке"><span>Matt Wolfe's</span> <span>AI Animal Channel</span><svg aria-hidden="true"><use href="#external"/></svg></a></h1>
+    <p>Выследите и поймайте добычу за три минуты.</p>
+    <div id="levels" role="group" aria-label="Сложность">
+      <button data-level="easy" aria-pressed="true">Лёгкий</button>
+      <button data-level="normal" aria-pressed="false">Обычный</button>
+      <button data-level="hard" aria-pressed="false">Сложный</button>
+    </div>
+    <div id="modeInfo" aria-live="polite">Замедление у цели и подсказка к прыжку</div>
+    <div id="launch">
+      <button class="primary" data-action="start" id="start"><svg><use href="#play"/></svg><span>Начать охоту</span></button>
+      <button class="targetChoice" data-action="guide" title="Выбрать добычу"><span id="targetName">Любая цель</span><svg><use href="#chevron"/></svg></button>
+    </div>
   </main>
   <div id="legend" aria-label="Управление">
     <div><span class="arrows"><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd></span>Движение</div>
     <div><kbd>Shift</kbd>Спринт</div>
     <div><kbd>E</kbd>Чутьё</div>
-    <div><kbd>Пробел</kbd>Бросок</div>
+    <div><kbd>Пробел</kbd>Прыжок</div>
+    <div><kbd>Tab</kbd>Смена цели</div>
   </div>
   <div id="loading" hidden><span class="wheel"></span>Загрузка леса…</div>
 </div>
 <section id="hud" hidden aria-label="Охота">
-  <div id="objective"><svg><use href="#paw"/></svg><div><small>Цель охоты</small><span id="job">Найдите зайца</span></div></div>
+  <button id="objective" data-action="guide" title="Выбрать добычу"><svg><use href="#paw"/></svg><span><small id="modeLabel">Лёгкий режим</small><span id="job">Найдите зайца</span></span><kbd>Tab</kbd></button>
   <div id="timer"><svg><use href="#watch"/></svg><span id="time">03:00</span></div>
   <div id="strength"><svg><use href="#bolt"/></svg><div><small>Выносливость</small><div class="bar"><i></i></div></div></div>
   <div id="scentBar"><kbd>E</kbd><svg><use href="#wind"/></svg><span>Чутьё</span><i></i></div>
   <div id="signal" hidden><svg><use href="#arrow"/></svg><span>Взят след</span></div>
+  <div id="pin" hidden><span id="distance"></span><svg><use href="#chevron"/></svg></div>
+  <div id="slow" hidden><svg><use href="#clock"/></svg><span>Замедление</span> <b></b></div>
   <div id="hint" hidden></div>
-  <div id="bite" hidden><kbd>Пробел</kbd>Бросок</div>
+  <div id="bite" hidden><kbd>Пробел</kbd><strong>Прыгайте!</strong></div>
 </section>
 <nav id="toolbar" aria-label="Быстрые настройки">
   <button class="round" data-action="sound" title="Отключить звук" aria-label="Отключить звук"><svg><use href="#sound"/></svg></button>
@@ -57,6 +73,18 @@
   <button class="round" data-action="pause" title="Пауза (Esc)" aria-label="Пауза" hidden><svg><use href="#pause"/></svg></button>
 </nav>
 <div id="shade" hidden>
+  <section id="guide" class="panel" role="dialog" aria-modal="true" aria-labelledby="guideTitle" hidden>
+    <button class="round exit" data-action="back" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
+    <h2 id="guideTitle">Выберите цель</h2>
+    <p>В долине есть все четыре зверя. Чутьё укажет на выбранный след. Поймать можно любого.</p>
+    <div class="animals">
+      <button data-animal="hare"><img src="PORTRAIT_hare" alt=""><kbd>1</kbd><strong>Заяц-беляк</strong><span>Петляет между деревьями. Срезайте повороты.</span></button>
+      <button data-animal="roe"><img src="PORTRAIT_roe" alt=""><kbd>2</kbd><strong>Косуля</strong><span>Быстро набирает скорость. Берегите силы для погони.</span></button>
+      <button data-animal="boar"><img src="PORTRAIT_boar" alt=""><kbd>3</kbd><strong>Кабан</strong><span>Поздно замечает волка. Подойдите без спринта.</span></button>
+      <button data-animal="fox"><img src="PORTRAIT_fox" alt=""><kbd>4</kbd><strong>Лисица</strong><span>Часто меняет направление. Прыгайте на выходе из виража.</span></button>
+    </div>
+    <button class="secondary" data-animal="auto"><kbd>0</kbd>Любая цель</button>
+  </section>
   <section id="settings" class="panel" role="dialog" aria-modal="true" aria-labelledby="prefTitle" hidden>
     <button class="round exit" data-action="back" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
     <h2 id="prefTitle">Настройки</h2>
@@ -67,18 +95,33 @@
     <h3>Управление</h3>
     <dl><dt>Стрелки</dt><dd>Бег, поворот, торможение</dd>
     <dt>Shift</dt><dd>Спринт</dd><dt>E</dt><dd>Принюхаться</dd>
-    <dt>Пробел</dt><dd>Бросок с захватом</dd><dt>Мышь</dt><dd>Тянуть для обзора</dd>
-    <dt>Колесо</dt><dd>Дистанция камеры</dd><dt>Esc</dt><dd>Пауза</dd></dl>
+    <dt>Пробел</dt><dd>Прыжок с захватом</dd><dt>Tab / 1–4</dt><dd>Переключить цель</dd>
+    <dt>0</dt><dd>Следить за ближайшей</dd><dt>Мышь</dt><dd>Тянуть для обзора</dd>
+    <dt>Колесо</dt><dd>Дистанция камеры</dd><dt>Esc</dt><dd>Пауза</dd>
+    <dt>F</dt><dd>На весь экран</dd></dl>
+    <details id="sources">
+      <summary>Источники анимаций<svg aria-hidden="true"><use href="#chevron"/></svg></summary>
+      <p>Видеозаписи и разметка движений</p>
+      <a target="_blank" rel="noopener noreferrer" href="https://github.com/kirin-ani/kirin-ani.github.io/blob/main/video_assets/global_2.mp4">Волк и кролик · Kirin / AiM3D<svg aria-hidden="true"><use href="#external"/></svg></a>
+      <a target="_blank" rel="noopener noreferrer" href="https://animotionlab.github.io/MoCapAnything/">Рысь овчарки · MoCapAnything<svg aria-hidden="true"><use href="#external"/></svg></a>
+      <a target="_blank" rel="noopener noreferrer" href="https://github.com/benjiebob/BADJA">Траектории лап · BADJA<svg aria-hidden="true"><use href="#external"/></svg></a>
+      <a target="_blank" rel="noopener noreferrer" href="https://link.springer.com/article/10.1007/s42991-026-00566-7">Развороты зайца · Stott и др.<svg aria-hidden="true"><use href="#external"/></svg></a>
+      <p>Наборы анимаций CC0</p>
+      <a target="_blank" rel="noopener noreferrer" href="https://quaternius.com/packs/ultimateanimatedanimals.html">Волк, олень и лисица · Quaternius<svg aria-hidden="true"><use href="#external"/></svg></a>
+      <a target="_blank" rel="noopener noreferrer" href="https://opengameart.org/content/rabbit-0">Кролик · Čestmír Dammer<svg aria-hidden="true"><use href="#external"/></svg></a>
+    </details>
     <button class="primary" data-action="back">Готово</button>
   </section>
   <section id="paused" class="panel center" role="dialog" aria-modal="true" aria-labelledby="pauseTitle" hidden>
     <svg class="emblem"><use href="#paw"/></svg>
     <h2 id="pauseTitle">Пауза</h2>
-    <p>Идите по следу. Подберитесь ближе и нажмите пробел для броска.</p>
+    <p id="pauseNote"></p>
     <button class="primary" data-action="resume"><svg><use href="#play"/></svg>Продолжить</button>
+    <button class="secondary" data-action="guide">Выбрать добычу</button>
     <button class="secondary" data-action="settings">Настройки и управление</button>
     <button class="secondary" data-action="restart">Начать заново</button>
     <button class="secondary" data-action="menu">Главное меню</button>
+    <a class="channel" href="https://www.youtube.com/@mreflow" target="_blank" rel="noopener noreferrer" lang="en"><svg><use href="#youtube"/></svg>Matt Wolfe's AI Animal Channel<svg><use href="#external"/></svg></a>
   </section>
   <section id="result" class="center" role="dialog" aria-modal="true" aria-labelledby="finalTitle" hidden>
     <svg class="emblem"><use href="#paw"/></svg>

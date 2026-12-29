@@ -2,12 +2,12 @@
 import numpy as np
 from pathlib import Path
 import struct
-import json
 def pack(kind):
     inp=np.load('work/'+kind+'-source.npz')
-    wolf=kind=='wolf'
+    textured=kind=='hare'
     tri=inp['tri'].astype('uint16')
-    clips=['Gallop','Walk','Gallop_Jump','Attack','Eating'] if wolf else ['Running','Jump']
+    clips=(['Running','Jump'] if textured else
+           ['Gallop','Walk','Gallop_Jump','Attack','Eating'] if kind=='wolf' else ['Gallop'])
     with open('work/'+kind+'.bin','wb') as f:
         # Weld identical source vertices using multiple frames to disambiguate skin seams.
         src=inp[clips[0]]
@@ -15,7 +15,7 @@ def pack(kind):
         tri=ids.ravel()[tri].astype('<u2')
         f.write(struct.pack('<II',len(take),len(tri)))
         f.write(tri.tobytes())
-        if wolf:
+        if not textured:
             f.write(inp['color'].astype('<f4').tobytes())
         else:
             f.write(inp['uvUVMap'].astype('<f4').tobytes())
@@ -25,8 +25,10 @@ def pack(kind):
             # to retain the handedness of the Blender coordinate system.
             clip=clip[:,:,[0,2,1]]*np.array([-1,1,1])
             f.write(struct.pack('<I',len(clip)-1))
-            f.write(np.rint(clip*(7000 if wolf else 1800)).astype('<i2').tobytes())
+            sample=np.rint(clip*(1800 if textured else 7000))
+            assert np.max(np.abs(sample))<=32767,kind
+            f.write(sample.astype('<i2').tobytes())
         print(kind,len(take),len(tri))
-pack('wolf')
-pack('hare')
+for animal in ('wolf','hare','roe','fox'):
+    pack(animal)
 

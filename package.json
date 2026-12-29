@@ -2,7 +2,7 @@
   "name": "wolf-hunt",
   "version": "1.0.0",
   "private": true,
-  "description": "По следу — трёхминутная охота в зимней тайге",
+  "description": "Matt Wolfe's AI Animal Channel — трёхминутная охота в зимней тайге",
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && node tools/build.mjs",
@@ -10,6 +10,7 @@
     "test": "node --test --test-isolation=none checks/*.test.mjs",
     "preview": "node tools/preview.mjs",
     "check": "node checks/browser.mjs",
+    "check:menu": "node checks/menu.mjs",
     "check:motion": "node checks/studio.mjs",
     "studio": "node tools/studio.mjs",
     "poses": "node tools/poses.mjs"

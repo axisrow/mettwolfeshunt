@@ -3,21 +3,19 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
-import {maps} from '../src/assets.ts'
+import '../tools/actors.mjs'
+import {species} from '../src/fauna.ts'
 import {Creature} from '../src/animal.ts'
 import {Hunt} from '../src/hunt.ts'
 import {Forest} from '../src/terrain.ts'
-import {sampleAction,wolfActions,hareActions} from '../art/clips.ts'
-const inputs=['gaits.motion','wolf.skin','hare.skin','wolf-low.skin','hare-low.skin']
-globalThis.window={data:Object.fromEntries(inputs.map(k=>[k,readFileSync('assets/'+k).toString('base64')]))}
-maps.hare=new T.Texture()
-maps.pelt=new T.Texture()
+import {sampleAction,actionsFor} from '../art/clips.ts'
 const forest=new Forest()
 const names=('Pelvis Lumbar Thorax Neck Skull Jaw Ear.L Ear.R TailBase TailMid TailTip '+
  'Scapula.L Humerus.L Radius.L Carpus.L Forepaw.L Scapula.R Humerus.R Radius.R Carpus.R Forepaw.R '+
  'Femur.L Tibia.L Tarsus.L Hindpaw.L Femur.R Tibia.R Tarsus.R Hindpaw.R').split(' ')
 
-for(const user of ['Wolf','Hare']){
+for(const kind of species){
+  const user=kind[0].toUpperCase()+kind.slice(1)
   test(user+' glTF roundtrip preserves 29 joint positions in every exported action',async()=>{
     // Use Three's real parser, skeleton and animation mixer. Node has no canvas.
     const loader=new GLTFLoader()
@@ -38,11 +36,10 @@ for(const user of ['Wolf','Hare']){
     const glb=await loader.parseAsync(data,'')
     const {animations,scene}=glb
     const h=new Hunt(forest,5)
-    const hare=user==='Hare'
-    const actor=new Creature(hare)
+    const actor=new Creature(kind)
     const joints=names.map(n=>scene.getObjectByName(T.PropertyBinding.sanitizeNodeName(n)))
     assert.ok(joints.every(b=>b?.isBone))
-    const actions=hare?hareActions:wolfActions
+    const actions=actionsFor(kind)
     assert.equal(animations.length,actions.length)
     const mixer=new T.AnimationMixer(scene)
     const pin=new T.Vector3(),position=new T.Vector3()

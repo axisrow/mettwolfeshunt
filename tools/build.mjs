@@ -12,11 +12,13 @@ for(const [family,dir,face,weight] of [
   const data=file('node_modules/'+dir+'/files/'+name+'.woff2').toString('base64')
   fonts.push(`@font-face{font-family:${family};src:url(data:font/woff2;base64,${data}) format("woff2");font-weight:${weight};font-display:swap;${subset==='cyrillic'?'unicode-range:U+0400-045F,U+0490-0491,U+2116;':''}}`)
 }
-const licenses=['three','@fontsource-variable/manrope','@fontsource/oswald'].map(m=>file('node_modules/'+m+'/LICENSE','utf8')).join('\n')
-const head = `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>По следу · Зимняя охота</title><link rel="icon" href="data:,"><style>${fonts.join('')}${file('src/style.css','utf8')}</style></head>`
+const licenses=['three','@fontsource-variable/manrope','@fontsource/oswald'].map(m=>file('node_modules/'+m+'/LICENSE','utf8')).join('\n')+'\n'+file('art/reference/BADJA-LICENSE.txt','utf8')
+const head = `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Matt Wolfe's AI Animal Channel</title><link rel="icon" href="data:,"><style>${fonts.join('')}${file('src/style.css','utf8')}</style></head>`
 const cover = 'data:image/webp;base64,'+assets['cover.webp']
 delete assets['cover.webp']
-const html=head+'<body>'+file('src/menu.html','utf8').replace('COVER_ART',cover)+'<script>window.data='+JSON.stringify(assets)+';\n'+res.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><!--\n'+licenses.replaceAll('--','- -')+'--></body></html>'
+const menu=file('src/menu.html','utf8').replace('COVER_ART',cover)
+  .replace(/PORTRAIT_(hare|roe|boar|fox)/g,(_,kind)=>'data:image/webp;base64,'+file('art/portraits/'+kind+'.webp').toString('base64'))
+const html=head+'<body>'+menu+'<script>window.data='+JSON.stringify(assets)+';\n'+res.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><!--\n'+licenses.replaceAll('--','- -')+'--></body></html>'
 mkdirSync('dist',{recursive:true})
 writeFileSync('dist/index.html',html)
 console.log('Самостоятельная сборка dist/index.html', (Buffer.byteLength(html)/1048576).toFixed(2), 'MiB')

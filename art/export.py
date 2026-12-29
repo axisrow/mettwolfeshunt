@@ -11,7 +11,9 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 names = ('Pelvis Lumbar Thorax Neck Skull Jaw Ear.L Ear.R TailBase TailMid TailTip '
          'Scapula.L Humerus.L Radius.L Carpus.L Forepaw.L Scapula.R Humerus.R Radius.R Carpus.R Forepaw.R '
          'Femur.L Tibia.L Tarsus.L Hindpaw.L Femur.R Tibia.R Tarsus.R Hindpaw.R').split()
-for name in ['wolf-low','hare-low','wolf','hare']:
+animals=['wolf','hare','roe','boar','fox']
+for name in [animal+suffix for suffix in ('-low','') for animal in animals]:
+    species=name.split('-')[0]
     data = np.load('work/'+name+'.npz')
     verts,tri,uv,joints,weights,ids=[data[k] for k in ('v','f','uv','joints','weights','bones')]
     mesh=bpy.data.meshes.new(name)
@@ -33,7 +35,7 @@ for name in ['wolf-low','hare-low','wolf','hare']:
     mat.use_nodes=True
     bs=mat.node_tree.nodes.get('Principled BSDF')
     tex=mat.node_tree.nodes.new('ShaderNodeTexImage')
-    tex.image=bpy.data.images.load(str(Path('assets/'+('hare' if name.startswith('hare') else 'pelt')+'.webp').resolve()))
+    tex.image=bpy.data.images.load(str(Path('assets/'+('pelt' if species=='wolf' else species)+'.webp').resolve()))
     tex.image.pack()
     tex.location=(-440,200)
     bs.inputs['Roughness'].default_value=.92
@@ -57,9 +59,9 @@ for name in ['wolf-low','hare-low','wolf','hare']:
     bpy.ops.object.mode_set(mode="OBJECT")
     obj.modifiers.new("Skin",'ARMATURE').object=rig
     obj.parent=rig
-    if name.startswith('hare'):rig.location.x=.58
+    rig.location.x=animals.index(species)*.85
     if name.endswith('-low'):
-        rig.location.x+=1.2
+        rig.location.x+=5
     groups=[obj.vertex_groups.new(name=n) for n in names]
     for i,row in enumerate(ids):
         for c,key in enumerate(row):

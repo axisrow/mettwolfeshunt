@@ -196,11 +196,12 @@ function rockMaterial(){
   return mat
 }
 
-function layer(map:T.Texture,cutout:number,shadow:T.Texture,subject:T.Vector3) {
+function layer(map:T.Texture,cutout:number,shadow:T.Texture,subject:T.Vector3,prey:T.Vector4) {
   const m=new T.MeshBasicMaterial({map,vertexColors:true,side:T.DoubleSide,alphaTest:cutout})
   m.onBeforeCompile=shader=>{
     shader.uniforms.treeShade={value:shadow}
     shader.uniforms.subject={value:subject}
+    shader.uniforms.prey={value:prey}
     const decl='varying float vRange; varying vec3 vWorld; varying vec3 vRel;\n'
     shader.vertexShader=decl+shader.vertexShader.replace('#include <project_vertex>',`
       #include <project_vertex>
@@ -208,16 +209,23 @@ function layer(map:T.Texture,cutout:number,shadow:T.Texture,subject:T.Vector3) {
       vWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
       vRel=position;
     `)
-    shader.fragmentShader=decl+'uniform sampler2D treeShade; uniform vec3 subject;\n'+shader.fragmentShader
+    shader.fragmentShader=decl+'uniform sampler2D treeShade; uniform vec3 subject; uniform vec4 prey;\n'+shader.fragmentShader
       .replace('#include <alphatest_fragment>',`
         #include <alphatest_fragment>
-        if (vRange<6.8) {
+        if (vRange<6.8 || (prey.w>0. && vRange<17.)) {
           // Cut a soft corridor only where a branch or bush passes between
           // the camera and the animal. Leave the rest of the crown in place.
           vec3 ray=subject-cameraPosition;
           float p=clamp(dot(vWorld-cameraPosition,ray)/dot(ray,ray),0.,1.);
           float radial=length(vWorld-cameraPosition-p*ray);
           float cover=smoothstep(.45+.40*p,.67+.53*p,radial)*smoothstep(.57,1.42,vRange);
+          if(prey.w>0.){
+            vec3 sight=prey.xyz-cameraPosition;
+            float t=clamp(dot(vWorld-cameraPosition,sight)/max(.01,dot(sight,sight)),0.,1.);
+            float radius=prey.w*(.53+.47*t);
+            float edge=length(vWorld-cameraPosition-t*sight);
+            cover=min(cover,smoothstep(radius*.64,radius,edge));
+          }
           float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
           if (cover<=noise) discard;
         }
@@ -378,6 +386,7 @@ function snowPatch(x:number,z:number,count:number){
 export class Landscape {
   sky=sky()
   subject=new T.Vector3()
+  prey=new T.Vector4(0,0,0,0)
   sun=new T.DirectionalLight(0xffce88,2.38)
   forest:Forest
   plants:Bill[][]=[]
@@ -429,9 +438,9 @@ export class Landscape {
       this.terrain.push({mesh,coarse,light,pt})
     }
     const bark=new T.MeshLambertMaterial({map:maps.bark,vertexColors:true})
-    const spruce=layer(maps.spruce,.34,shade,this.subject)
-    const branch=layer(maps.branch,.55,shade,this.subject)
-    const brush=layer(maps.brush,.33,shade,this.subject)
+    const spruce=layer(maps.spruce,.34,shade,this.subject,this.prey)
+    const branch=layer(maps.branch,.55,shade,this.subject,this.prey)
+    const brush=layer(maps.brush,.33,shade,this.subject,this.prey)
     const rock=this.fullMat=rockMaterial()
     this.trunk=new Batch(scene,trunk(),bark,400)
     for(let i=0;i<3;i++){

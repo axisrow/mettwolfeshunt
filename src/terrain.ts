@@ -48,7 +48,8 @@ export class Forest {
       [7.6,58.4,7,0,.11],[-8.3,57.2,14,1,.22],
       [9,40,13,1,.26],[-8.2,36.1,10,2,.05]
     ])pine(x,z,h,t,c)
-    for(const [x,z,r,h] of [[-2.95,54.2,.62,.48],[-3.72,53.8,.93,.95],[3.29,53.1,.46,.39],
+    // Leave room between the boulder and the pine on the first fox trail.
+    for(const [x,z,r,h] of [[-2.95,54.2,.62,.48],[-3.34,53.25,.84,.83],[3.29,53.1,.46,.39],
       [3.65,53.25,.25,.24],[4.67,48.2,.92,.79],[-4.75,46.6,.6,.81]])stone(x,z,r,h)
     for(let i=0;i<6200;i++){
       const x=rng()*360-180,z=rng()*360-180
@@ -79,7 +80,8 @@ export class Forest {
       const r=.18+Math.pow(rng(),2)*1.5
       if(this.blocked(x,z,r+.29,false))continue
       stone(x,z,r,r*(.57+rng()*.7))
-      if(r>.93)stone(x+r,z+r*.39,r*.42,r*.32)
+      // The small neighbouring rock is a step, not a second collision wall.
+      if(r>.93)stone(x+r,z+r*.39,r*.42,Math.min(.46,r*.32))
     }
   }
   near(x:number,z:number,fn:(a:Obstacle)=>void) {

@@ -5,6 +5,7 @@ import {prepareMaps} from './assets.ts'
 import {Forest} from './terrain.ts'
 import {FieldAudio} from './audio.ts'
 import {random,clamp,tau,bearing,delta} from './math.ts'
+import {levelNames,preyKinds,fauna,type Difficulty,type PreyKind} from './fauna.ts'
 
 const el=<E extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<E>(s)!
 const button=(name:string)=>el<HTMLButtonElement>('[data-action="'+name+'"]')
@@ -15,6 +16,14 @@ const hud=el('#hud'),sound=new FieldAudio()
 const slider=el<HTMLInputElement>('#volume'),option=el<HTMLSelectElement>('#quality')
 const msg=el('#hint'),stamp=el('#time'),job=el('#job'),refresh=el('#scentBar i'),power=el('.bar i')
 const signal=el('#signal'),arrow=el('#signal svg'),prompt=el('#bite')
+const pin=el('#pin'),distance=el('#distance'),chevron=el('#pin svg'),slow=el('#slow'),factor=el('#slow b')
+const notes={
+  easy:'Замедление у цели и подсказка к прыжку',
+  normal:'Обычный темп и сигнал для прыжка',
+  hard:'Скорость +24% · без подсказок к прыжку'
+}
+let difficulty:Difficulty='easy'
+let preference:PreyKind|'auto'='auto'
 const keys=new Set<string>()
 let view:View|null=null,forest:Forest,round:Hunt|null=null
 const defaultQuality:Quality=(navigator.hardwareConcurrency||8)<=4?'medium':'high'
@@ -25,14 +34,40 @@ let contextLost=false
 let firstFrame=false
 const version='sled.1'
 function save(){
-  try{localStorage.setItem(version,JSON.stringify({quality:chosenQuality?quality:undefined,volume:sound.level,muted:sound.muted}))}catch{}
+  try{localStorage.setItem(version,JSON.stringify({quality:chosenQuality?quality:undefined,volume:sound.level,muted:sound.muted,difficulty,preference}))}catch{}
 }
 try{
   const prefs=JSON.parse(localStorage.getItem(version)||'{}')
   if(['high','medium','low'].includes(prefs.quality)){quality=prefs.quality;chosenQuality=true}
   if(Number.isFinite(prefs.volume))sound.level=clamp(prefs.volume)
+  if(Object.hasOwn(levelNames,prefs.difficulty))difficulty=prefs.difficulty
+  if(preyKinds.includes(prefs.preference))preference=prefs.preference
   sound.muted=prefs.muted===true
 }catch{}
+function menuOptions(){
+  for(const btn of all('[data-level]'))btn.setAttribute('aria-pressed',String(btn.dataset.level===difficulty))
+  el('#modeInfo').textContent=notes[difficulty]
+  el('#targetName').textContent=preference==='auto'?'Любая цель':fauna[preference].name
+}
+function choose(kind:PreyKind|'auto'){
+  if(round){
+    if(round.phase!=='hunt'||round.lunge)return
+    round.pick(kind==='auto'?round.closest():kind,kind!=='auto')
+  }else{
+    preference=kind
+    menuOptions()
+    save()
+  }
+  if(popup==='guide')back()
+}
+menuOptions()
+for(const btn of all('[data-level]'))btn.onclick=()=>{
+  if(loading||round)return
+  difficulty=btn.dataset.level as Difficulty
+  menuOptions()
+  save()
+}
+for(const btn of all('[data-animal]'))btn.onclick=()=>choose(btn.dataset.animal as typeof preference)
 option.value=chosenQuality?quality:'auto'
 function icon(name:string,symbol:string,title:string){
   const btn=button(name)
@@ -68,6 +103,7 @@ function ui(){
   cover.hidden=game&&!loading
   el('#edge').hidden=!game||loading
   el('#loading').hidden=!loading
+  el('#legend').hidden=loading
   el<HTMLButtonElement>('#start').disabled=loading
   el('#toolbar').hidden=!!popup||loading||round?.phase==='feeding'
   button('pause').hidden=!playing
@@ -75,18 +111,34 @@ function ui(){
   shade.hidden=!popup
   shade.classList.toggle('result',popup==='result')
   for(const p of all('#shade>section'))p.hidden=p.id!==popup
+  if(popup==='settings'){
+    el<HTMLDetailsElement>('#sources').open=false
+    el('#settings').scrollTop=0
+  }
+  if(popup==='paused'&&round){
+    el('#pauseNote').textContent=levelNames[difficulty]+' режим · '+fauna[round.target].name
+    el('#paused [data-action=guide]').hidden=!playing||!!round.lunge
+  }
+  if(popup==='guide'){
+    const which=round?round.pinned?round.target:'auto':preference
+    for(const btn of all('[data-animal]'))btn.setAttribute('aria-pressed',String(btn.dataset.animal===which))
+  }
   if(popup){
-    const first=el('#'+popup).querySelector<HTMLElement>('button:not(.exit),select')
+    const first=el('#'+popup).querySelector<HTMLElement>(
+      popup==='settings'?'select':popup==='guide'?'[data-animal][aria-pressed=true]':'button:not(.exit,[hidden])')
     first?.focus({preventScroll:true})
   }else if(document.activeElement instanceof HTMLElement)document.activeElement.blur()
   document.body.style.cursor=loading?'progress':''
+}
+function waiting(){
+  return popup==='paused'||popup==='error'||!!round&&(popup==='guide'||popup==='settings')||document.hidden
 }
 function panel(p:string){
   keys.clear()
   dragging=false
   popup=p
   clockMs=performance.now()
-  sound.paused=p==='paused'||p==='error'||(p==='settings'&&previous==='paused')||document.hidden
+  sound.paused=waiting()
   sound.adjust()
   ui()
 }
@@ -94,7 +146,7 @@ function gameOver(){
   if(!round)return
   const won=round.phase==='won'
   el('#finalTitle').textContent=won?'Добыча поймана':'Время вышло'
-  el('#finalText').textContent=won?'Время охоты — '+clock(Math.ceil(round.elapsed))+' · Бросков — '+round.rushes:'Заяц ушёл. Прислушайтесь к шорохам и срежьте путь на повороте.'
+  el('#finalText').textContent=won?fauna[round.target].name+' · '+clock(Math.ceil(round.elapsed))+' · Прыжков — '+round.rushes:'Добыча ушла. Попробуйте срезать путь на повороте.'
   sound.update(null)
   panel('result')
 }
@@ -104,14 +156,40 @@ function fail(err:unknown){
   el('#errorText').textContent=contextLost?'Браузер потерял графический контекст. Перезапустите игру.':'Проверьте поддержку WebGL 2 и аппаратное ускорение в браузере. Попробуйте обновить страницу.'
   panel('error')
 }
+function guidance(h:Hunt,ready:boolean){
+  const easy=h.difficulty==='easy'
+  pin.hidden=!easy
+  slow.hidden=!easy||h.timeScale>=.98
+  if(!easy||!view)return
+  if(!slow.hidden)factor.textContent='×'+h.timeScale.toFixed(2).replace('.',',')
+  const point=view.marker(h)
+  const turn=delta(view.angle,bearing(h.wolf,h.quarry))
+  const x=(point.x+1)*innerWidth*.5,y=(1-point.y)*innerHeight*.5
+  const off=point.z>1||point.z< -1||x<40||x>innerWidth-40||y<0||y>innerHeight
+  const right=turn>0
+  pin.classList.toggle('ready',ready)
+  pin.classList.toggle('out',off)
+  pin.classList.toggle('right',off&&right)
+  pin.style.left=(off?(right?innerWidth-56:56):clamp(x,40,innerWidth-40))+'px'
+  const obscured=(!signal.hidden||!slow.hidden)&&Math.abs(x-innerWidth*.5)<135
+  const height=signal.hidden||slow.hidden?167:212
+  const top=Math.min(innerHeight*.45,obscured?height:125)
+  pin.style.top=(off?innerHeight*.45:clamp(y,top,innerHeight*.74))+'px'
+  chevron.style.transform=off?'rotate('+(right?-90:90)+'deg)':''
+  const label=h.gap<10?h.gap.toFixed(1).replace('.',','):String(Math.round(h.gap))
+  distance.textContent=label+' м'
+}
 function refreshHud(){
   if(!round)return
   const h=round
   const text=clock(Math.ceil(h.timeLeft-1e-8))
   if(stamp.textContent!==text)stamp.textContent=text
   el('#timer').classList.toggle('urgent',h.timeLeft<=30)
-  const label=h.running?'Догоните зайца':h.gap<21?'Подберитесь ближе':'Найдите зайца'
-  if(job.textContent!==label)job.textContent=label
+  const label=(h.running?'Догоните ':h.gap<21?'Выследите ':'Найдите ')+fauna[h.target].acc
+  if(job.textContent!==label){
+    job.textContent=label
+    el('#objective').setAttribute('aria-label',label+'. Сменить цель')
+  }
   power.style.transform='scaleX('+h.stamina+')'
   power.style.backgroundColor=h.exhausted?'#f8885b':''
   el('#scentBar').classList.toggle('busy',h.scentDelay>0)
@@ -122,15 +200,26 @@ function refreshHud(){
     arrow.style.transform='rotate('+(turn-Math.PI/2)+'rad)'
     signal.style.opacity=String(Math.min(h.sniff*4,1))
   }
-  prompt.hidden=!h.canStrike
+  const ready=h.difficulty!=='hard'&&h.canStrike
+  prompt.hidden=!ready
+  guidance(h,ready)
   let hint=h.hintFor>0?h.nextHint:''
   if(Math.max(Math.abs(h.wolf.x),Math.abs(h.wolf.z))>139)hint='Край долины. Поверните назад'
+  else if(h.difficulty==='easy'&&h.gap<8&&h.available&&!ready){
+    const angle=delta(h.wolf.yaw,bearing(h.wolf,h.quarry))
+    if(!h.forest.clear(h.wolf,h.quarry,.096))hint='Обойдите препятствие'
+    else if(Math.abs(angle)>.46)hint=angle>0?'Поверните вправо →':'← Поверните влево'
+    else if(h.running&&!h.sprinting&&!h.exhausted&&h.gap>3)hint='Удерживайте Shift, чтобы ускориться'
+    else hint='Ещё ближе…'
+  }
   else if(!hint&&h.exhausted)hint='Сбавьте скорость, чтобы восстановить силы'
-  else if(!hint&&h.elapsed>4&&h.elapsed<10&&!h.running&&!h.scentDelay&&h.gap>20)hint='Нажмите E, чтобы взять след'
-  else if(!hint&&h.running&&h.escape<2&&!h.rushes&&!h.sprinting&&h.gap>5)hint='Удерживайте Shift, чтобы ускориться'
-  else if(!hint&&h.elapsed>20&&h.sniff===0&&h.gap>42&&h.elapsed%15<3)hint='Нажмите E, чтобы снова взять след'
+  else if(!hint&&h.difficulty!=='hard'){
+    if(h.elapsed>4&&h.elapsed<10&&!h.running&&!h.scentDelay&&h.gap>20)hint='Нажмите E, чтобы взять след'
+    else if(h.running&&h.escape<2&&!h.rushes&&!h.sprinting&&h.gap>5)hint='Удерживайте Shift, чтобы ускориться'
+    else if(h.elapsed>20&&h.sniff===0&&h.gap>42&&h.elapsed%15<3)hint='Нажмите E, чтобы снова взять след'
+  }
   if(msg.textContent!==hint)msg.textContent=hint
-  msg.hidden=!hint||h.canStrike
+  msg.hidden=!hint||ready||h.lunge>0
 }
 function redraw(){
   if(round&&view){
@@ -165,10 +254,12 @@ async function start(){
       forest=new Forest()
       view=new View(screen,forest,quality)
     }
-    const h=new Hunt(forest,seed)
+    const h=new Hunt(forest,seed,difficulty)
+    if(preference!=='auto')h.pick(preference,true,false)
+    el('#modeLabel').textContent=levelNames[difficulty]+' режим'
     round=h
     h.landed=p=>{
-      view!.sky.paw(p,p.kind==='hare'?h.hare.speed:h.wolf.speed)
+      view!.sky.paw(p,p.kind==='wolf'?h.wolf.speed:h.animals[p.kind].speed)
       sound.step(h,p)
     }
     h.signal=s=>sound.signal(h,s)
@@ -196,7 +287,10 @@ function resume(){
   redraw()
 }
 function back(){
-  if(popup==='settings')panel(previous)
+  if(popup==='settings'||popup==='guide'){
+    if(!previous&&round)resume()
+    else panel(previous)
+  }
   else if(popup==='paused')resume()
   else if(popup==='result')menu()
   else pause()
@@ -209,6 +303,11 @@ async function perform(action:string){
     case 'resume':resume();break
     case 'menu':menu();break
     case 'reload':location.reload();break
+    case 'guide':
+      if(round&&(round.phase!=='hunt'||round.lunge))break
+      previous=popup
+      panel('guide')
+      break
     case 'settings':
       previous=popup
       panel('settings')
@@ -234,7 +333,7 @@ async function perform(action:string){
 for(const btn of all('[data-action]'))btn.onclick=()=>void perform(btn.dataset.action!)
 document.addEventListener('fullscreenchange',()=>icon('fullscreen',document.fullscreenElement?'shrink':'expand',document.fullscreenElement?'Выйти из полноэкранного режима':'На весь экран'))
 if(!document.fullscreenEnabled)button('fullscreen').hidden=true
-shade.addEventListener('click',e=>{if(e.target===shade&&popup==='settings')back()})
+shade.addEventListener('click',e=>{if(e.target===shade&&(popup==='settings'||popup==='guide'))back()})
 window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey||loading)return
   if(e.code==='Escape'){
@@ -243,8 +342,14 @@ window.addEventListener('keydown',e=>{
     return
   }
   if(popup){
+    if(popup==='guide'&&/^Digit[0-4]$/.test(e.code)&&!e.repeat){
+      e.preventDefault()
+      choose(preyKinds[Number(e.code[5])-1]??'auto')
+      return
+    }
     if(e.code==='Tab'){
-      const items=all('#'+popup+' button,#'+popup+' select,#'+popup+' input')
+      const items=all('#'+popup+' :is(button,input,select,a,summary):not([hidden],[disabled])')
+        .filter(x=>x.getClientRects().length&&(x.tagName==='SUMMARY'||!x.closest('details:not([open])')))
       const id=items.indexOf(document.activeElement as HTMLElement)
       items[(id+(e.shiftKey?-1:1)+items.length)%items.length]?.focus()
       e.preventDefault()
@@ -257,6 +362,14 @@ window.addEventListener('keydown',e=>{
   }
   const code=e.code
   if(code==='KeyF'&&!e.repeat){void perform('fullscreen');return}
+  if(code==='Tab'||/^Digit[0-4]$/.test(code)){
+    e.preventDefault()
+    if(!e.repeat){
+      if(code==='Tab')round.cycleTarget()
+      else choose(preyKinds[Number(code[5])-1]??'auto')
+    }
+    return
+  }
   if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyS','KeyA','KeyD','ShiftLeft','ShiftRight','KeyE','Space'].includes(code))return
   if(document.activeElement instanceof HTMLButtonElement&&code==='Space'&&document.activeElement.matches(':focus-visible'))return
   e.preventDefault()
@@ -271,7 +384,7 @@ window.addEventListener('blur',()=>{unfocused=true;pause()})
 window.addEventListener('focus',()=>{unfocused=false})
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)pause()
-  sound.paused=document.hidden||popup==='paused'||popup==='error'||(popup==='settings'&&previous==='paused')
+  sound.paused=waiting()
   sound.adjust()
 })
 window.addEventListener('resize',()=>{view?.resize();redraw();reseed()})
@@ -341,13 +454,13 @@ function frame(now:number){
   const elapsed=firstFrame?0:Math.min(dt,181)
   firstFrame=false
   if(dragging)view.retain=1
-  const steps=Math.ceil(elapsed*90)
+  const steps=Math.ceil(elapsed*90*Math.max(1,h.timeScale))
   for(let i=0;i<steps;i++)h.step(elapsed/steps,k)
   if(h.phase==='lost'||h.phase==='won'){gameOver();return}
   if(h.phase==='feeding'&&!hud.hidden)ui()
-  if(h.phase==='hunt')refreshHud()
   sound.update(h)
   view.draw(h,Math.min(dt,.35))
+  if(h.phase==='hunt')refreshHud()
 }
 ui()
 requestAnimationFrame(frame)

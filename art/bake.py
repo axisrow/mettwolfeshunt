@@ -119,8 +119,8 @@ for animal,data in payload['actors'].items():
     rig.show_in_front=False
     actions=[bake(rig,m) for m in data['motions']]
     rig.animation_data.action=actions[0]
-    rig.location.x=.15 if animal=='hare' else 0
-    rig.location.y=1.09 if animal=='hare' else -.34
+    rig.location.x=0
+    rig.location.y={'wolf':-2.84,'hare':-1.22,'roe':.21,'boar':1.88,'fox':3.42}[animal]
     face_mesh(rig,data['face'])
 scene.frame_start=1
 scene.frame_end=260
@@ -129,7 +129,7 @@ bpy.ops.object.select_all(action='DESELECT')
 wolf=scene.objects['wolfSkeleton']
 bpy.context.view_layer.objects.active=wolf
 wolf.select_set(True)
-# Open on both subjects, at true relative size, looking to screen right.
+# Show the five subjects at their relative size, looking to screen right.
 for screen in bpy.data.screens:
     for area in screen.areas:
         if area.type=='VIEW_3D':
@@ -138,18 +138,20 @@ for screen in bpy.data.screens:
             space.shading.type='SOLID'
             space.shading.color_type='TEXTURE'
             region=space.region_3d
-            region.view_distance=2.86
+            region.view_distance=6.9
             region.view_location=(0,0,.49)
             region.view_rotation=(Vector((0,0,.49))-Vector((4.,-.54,1.05))).to_track_quat('-Z','Y')
             region.view_perspective='ORTHO'
 text=bpy.data.texts.new('О движениях')
-text.write("""По следу  /  Игровые движения
+text.write("""Matt Wolfe's AI Animal Channel  /  Игровые движения
+https://www.youtube.com/@mreflow
 Нажмите пробел для просмотра. В сцене 60 кадров в секунду.
-Выберите wolfSkeleton или hareSkeleton в Outliner. Откройте Dope Sheet → Action Editor
+Выберите нужный скелет в Outliner. Откройте Dope Sheet → Action Editor
 и выберите действие с соответствующим названием животного. Для показа костей включите
 Overlays (Shift + Alt + Z) и In Front в свойствах скелета. Движения записаны на месте.
-Галоп, рысь и бег зайца зациклены. Остальные фазы проигрываются один раз.
+«Разворот» повторяет нажатие стрелки вниз. Волк переступает и поворачивается на 180°.
+Галоп, рысь и бег всех четырёх видов добычи зациклены. Остальные фазы проигрываются один раз.
 Снег, наклоны на поворотах, отдельные волоски и моргание добавляет игровой движок.
-Исходные движения CC0 принадлежат Quaternius и Čestmír Dammer. Подробнее в art/reference/README.md.
+Исходные движения CC0, видео и разметка BADJA перечислены в art/reference/README.md.
 """)
 bpy.ops.wm.save_as_mainfile(filepath=str(Path('art/Animals-Motion.blend').resolve()),compress=True)
