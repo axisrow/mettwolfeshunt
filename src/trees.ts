@@ -250,6 +250,33 @@ export function farTree(type:number){
   return geometry(g)
 }
 
+// Clusters hang from a common stem. At this scale an icosahedron keeps
+// the fruit round in silhouette with no additional draw calls.
+const fruit=new T.IcosahedronGeometry(1,0).getAttribute('position')
+function berries(g:Data,root:XYZ,tone:XYZ,rnd:()=>number){
+  const fork:XYZ=[root[0]+.021,root[1]-.011,root[2]+.012]
+  stick(g,root,fork,.0041,.0025,tone,3)
+  for(let i=0;i<4;i++){
+    const a=2.4*i+rnd()*.51
+    const radius=.011+.0046*rnd()
+    const shade=.61+.46*rnd()
+    const x=fork[0]+Math.cos(a)*.021
+    const y=fork[1]-(i%2?.039:.021)-i*.004
+    const z=fork[2]+Math.sin(a)*.024
+    stick(g,fork,[x,y+radius*.69,z],.0024,.0016,tone,3)
+    const start=g.p.length/3
+    for(let k=0;k<fruit.count;k++){
+      const top=fruit.getY(k)
+      const c=(.72+.29*top)*shade
+      const frost=.21*smooth(.52,.92,top)
+      g.p.push(x+radius*fruit.getX(k),y+radius*1.14*top,z+radius*fruit.getZ(k))
+      g.c.push(.34*c+frost,.026*c+frost,.011*c+frost*1.1)
+      g.uv.push(fruit.getX(k),top)
+      g.idx.push(start+k)
+    }
+  }
+}
+
 // Tussocks have an inclined centre with slumped outer blades and a few thin
 // tall seed heads. Shrubs are deciduous dogwood and willow, with bare forks.
 export function understory(kind:number){
@@ -304,12 +331,7 @@ export function understory(kind:number){
             stick(g,sub,tip,.0035,.001,tone,3)
           }
           if(!red&&rnd()<.29)stick(g,sub,[sub[0]+.026,sub[1]-.072,sub[2]+.057],.022,.008,[.54,.265,.073],3)
-          if(red&&rnd()<.23){
-            for(let k=0;k<4;k++){
-              const end:XYZ=[sub[0]+rnd()*.045,sub[1]+rnd()*.027,sub[2]+rnd()*.051]
-              stick(g,end,[end[0],end[1]-.028,end[2]],.016,.01,[.42,.022,.005],4)
-            }
-          }
+          if(red&&rnd()<.23)berries(g,sub,tone,rnd)
         }
         origin=pt
       }

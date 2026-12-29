@@ -208,6 +208,7 @@ export class Landscape {
   detailed:Batch[]=[]
   bushes:Batch[]=[]
   distant:Batch[]=[]
+  transition:Batch[]=[]
   reflected:Batch[]=[]
   shadeTrees:Batch[]=[]
   shadeBoughs:Batch[]=[]
@@ -270,6 +271,7 @@ export class Landscape {
     scene.add(this.tracks.mesh)
     const bark=barkMaterial()
     const spruce=this.wind.layer(maps.spruce,.12,shade,'far')
+    const transition=this.wind.layer(maps.spruce,.12,shade,'transition')
     const branch=this.wind.layer(maps.branch,.28,shade,'crown')
     const brush=this.wind.layer(maps.brush,.15,shade,'grass')
     const sapling=this.wind.layer(maps.brush,.21,shade,'spruce')
@@ -290,6 +292,9 @@ export class Landscape {
       this.trunks.push(new Batch(scene,trunk(false,false,i),bark,170))
       this.detailed.push(new Batch(scene,crown(i),branch,140))
       this.distant.push(new Batch(scene,farTree(i),spruce,700))
+      const crossing=new Batch(scene,this.distant[i].mesh.geometry,transition,96)
+      crossing.mesh.renderOrder=-2
+      this.transition.push(crossing)
       const reflection=new Batch(scene,farTree(i),new T.MeshBasicMaterial({
         map:maps.spruce,vertexColors:true,side:T.DoubleSide,alphaTest:.41
       }),320)
@@ -318,7 +323,7 @@ export class Landscape {
     for(let i=0;i<4;i++){
       this.bushes.push(new Batch(scene,shrub(i),i===2?sapling:brush,760))
     }
-    this.batches=[...this.detailed,...this.distant,...this.reflected,...this.shadeTrees,...this.shadeBoughs,...this.bushes,...this.stones,...this.thicket,
+    this.batches=[...this.detailed,...this.distant,...this.transition,...this.reflected,...this.shadeTrees,...this.shadeBoughs,...this.bushes,...this.stones,...this.thicket,
       ...this.trunks,this.skirt,this.snag,...this.dead,...this.farStones,this.broken,this.stumpSnow,this.sapling,this.young,this.gravel]
     for(const b of [...this.trunks,this.skirt,this.snag,...this.dead,this.broken,this.stumpSnow,this.young,this.gravel,...this.stones,...this.farStones,...this.thicket]){
       b.mesh.receiveShadow=true
@@ -393,7 +398,10 @@ export class Landscape {
         else this.detailed[type].add(x,y+h*h0,z,p.rot,h,h*(1-h0),light)
         this.trunks[type].add(x,y-.22,z,p.rot,h,h+.2,1.14)
       }
-      if(!bare && d>detail-5)this.distant[type].add(x,y-.19,z,dir,h,h,light)
+      if(!bare&&d>detail-5){
+        const batch=d<detail+3?this.transition:this.distant
+        batch[type].add(x,y-.19,z,dir,h,h,light)
+      }
       if(d>radius)continue
       const reach=.34+h*.056
       this.skirt.add(x,y,z,p.rot,reach,.56+h*.068,1)

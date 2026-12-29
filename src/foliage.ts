@@ -27,10 +27,18 @@ export class Foliage {
     return m
   }
 
-  layer(map:T.Texture,cutout:number,shadow:T.Texture,role:'crown'|'near'|'far'|'grass'|'spruce'){
-    const distant=role==='far'
+  layer(map:T.Texture,cutout:number,shadow:T.Texture,role:'crown'|'near'|'far'|'transition'|'grass'|'spruce'){
+    const distant=role==='far'||role==='transition'
     const params={map,vertexColors:true,side:T.DoubleSide,alphaTest:cutout,alphaToCoverage:true}
     const m=distant?new T.MeshBasicMaterial(params):new T.MeshLambertMaterial(params)
+    if(role==='transition'){
+      // Only a narrow annulus is blended. A uniform half-transparent
+      // silhouette fed to MSAA coverage produces a repeating grid.
+      m.transparent=true
+      m.depthWrite=false
+      m.alphaToCoverage=false
+      m.forceSinglePass=true
+    }
     m.customProgramCacheKey=()=>'winter-'+role
     m.onBeforeCompile=s=>{
       Object.assign(s.uniforms,this.uniforms(),{treeShade:{value:shadow}})
@@ -45,8 +53,8 @@ export class Foliage {
         vFade=1.;
         ${role==='grass'?'transformed=flex(transformed);':''}
         ${role==='spruce'? 'transformed.x+=.018*gust*position.y*position.y;':''}
-        ${role==='far'?`
-          vFade=smoothstep(treeRange-4.,treeRange+4.,range);
+        ${distant?`
+          ${role==='transition'?'vFade=smoothstep(treeRange-4.,treeRange+2.,range);':''}
           // Keep the lower trunk below the branches. Give a stable width
           // to the trees while their three-dimensional crown takes over.
           transformed.y+=.007*gust*position.y;
@@ -58,7 +66,15 @@ export class Foliage {
           transformed.z+=.39*lateral;
           transformed.y+=.003*tip*sin(windTime*1.57+root.x*.45+position.y*18.+position.z*7.);
           ${role==='crown'?`
-            vFade=1.-smoothstep(treeRange-4.,treeRange+4.,range);
+            // Withdraw whole boughs behind the incoming distant crown,
+            // retaining their sharp tips instead of screening the needles.
+            if(range>treeRange-2.){
+              float phase=fract(dot(bough.xzw,vec3(59.3,61.7,23.1)));
+              float blend=smoothstep(treeRange-2.+phase*2.,treeRange+2.+phase*2.,range);
+              vec3 joint=vec3(-.011*bough.w*bough.w,bough.w,0.);
+              if(bough.w<=0.)joint=vec3(-.011,.928,0.);
+              transformed=mix(transformed,joint,blend);
+            }
             if(range<7. && bough.w>0.)transformed=partBranch(transformed,root);
           `:''}
         `:''}
@@ -78,7 +94,7 @@ export class Foliage {
         .replace('#include <alphatest_fragment>',`
           #include <alphatest_fragment>
           float coverage=clamp(vFade,0.,1.);
-          ${role!=='far'?`
+          ${!distant?`
             if(vRange<6.9 || (prey.w>0. && vRange<17.)){
               vec3 ray=subject-cameraPosition;
               vec3 here=vWorld-cameraPosition;
@@ -101,10 +117,8 @@ export class Foliage {
               coverage*=cover;
             }
           `:''}
-          // Sample coverage, never a screen-space random discard. At 1x
-          // sampling keep the innermost opaque silhouette.
           diffuseColor.a*=coverage;
-          if(diffuseColor.a<.1)discard;
+          if(diffuseColor.a<${role==='transition'?'.003':'.1'})discard;
           vec3 dir=normalize(vWorld-cameraPosition);
           float back=max(0.,dot(dir, normalize(${morning})));
           float sun=pow(back,29.);
