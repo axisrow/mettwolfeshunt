@@ -97,9 +97,12 @@ def animal(hare,light=False):
     d = smin(d,loft(ear,True),20)
     if not hare:
         d = np.maximum(d,-sphere(219,70,95,21,49,15))
-    d = smin(d,loft(tail,not hare),31)
-    d = smin(d,loft(fore,True),32)
-    d = smin(d,loft(hind,True),40)
+    # Intersecting surfaces at the root of the brush and the upper leg let
+    # the haunch slide under the flank. A union here bridges thin air between
+    # the driver's tail and an advancing stifle, pulling triangles into spikes.
+    shell=d
+    brush=loft(tail,not hare)
+    d=np.minimum(loft(fore,True),loft(hind,True))
     for u,z in ([(431,95),(1012,141)] if hare else [(460,78),(1280,90)]):
         if hare:
             d=smin(d,sphere(u+31,966,z,75,38,56),17)
@@ -108,28 +111,42 @@ def animal(hare,light=False):
         for i in [-1.5,-.5,.5,1.5]:
             d=smin(d,sphere(u-33+abs(i)*7,979,z+i*21,51 if hare else 31,21,14),4)
     d=np.maximum(d,Y-1000)
-    v,f,_,_=marching_cubes(d,0,spacing=(step,)*3,allow_degenerate=False)
-    v+=np.array([-20,-20,-268])
-    v,f = fs.simplify(v.astype('d'),f.astype('i'),target_count=(1830 if hare else 5250) if light else (15600 if hare else 36200),agg=8 if light else 5)
+    nv=0
+    vs=[];ts=[];layers=[]
+    for layer,(volume,fraction) in enumerate([(shell,.42),(brush,.095),(d,.485)]):
+        v,f,_,_=marching_cubes(volume,0,spacing=(step,)*3,allow_degenerate=False)
+        v+=np.array([-20,-20,-268])
+        count=(2220 if hare else 6060) if light else (17400 if hare else 40100)
+        v,f = fs.simplify(v.astype('d'),f.astype('i'),target_count=int(count*fraction),agg=8 if light else 5)
+        vs.append(v)
+        ts.append(f+nv)
+        layers.extend([layer]*len(v))
+        nv+=len(v)
+    v=np.concatenate(vs);f=np.concatenate(ts)
+    layer=np.array(layers)
+
     print('Reduced triangles',f.shape,flush=True)
     # Skin weights follow anatomy rather than nearest bone position.
     x,y,z = v.T
     zabs = np.abs(z)
     curves = x,y,zabs
-    tailw = smooth(5,-38,loft(tail,not hare,curves)-loft(body,False,curves))
-    if not hare:
-        tailw = np.maximum(tailw,smooth(332,450,y)*smooth(1242,1345,x)*smooth(59,12,zabs))
-        tailw *= smooth(1114,1254,x)
-        tailw *= smooth(9,-20,loft(tail,True,curves)-loft(hind,True,curves))
-    fw = smooth(67,-57,loft(fore,True,curves)-loft(body,False,curves))*smooth(840,655,x)
-    hw = smooth(65,-69,loft(hind,True,curves)-loft(body,False,curves))*smooth(742,905,x)
+    tailw = (layer==1).astype(float)
+    fw = ((layer==2)&(x<800)).astype(float)
+    hw = ((layer==2)&(x>=800)).astype(float)
+    # The upper ends sit inside the barrel. Keep the lower two joints free.
+    if hare:
+        hw *= smooth(387,548,y)
+        fw *= smooth(490,605,y)
+    else:
+        hw *= smooth(287,486,y)
+        fw *= smooth(303,431,y)
     ew = smooth(25,-25,loft(ear,True,curves)-loft(body,False,curves))
     if hare:
         ew = np.maximum(ew,smooth(302,238,y)*(x<440))
     else:
         ew *= smooth(168,89,y)
-        hw *= smooth(267,489,y)
-        fw *= smooth(309,489,y)
+
+    ew *= layer==0
     pawF = 95 if hare else 78
     pawH = 141 if hare else 90
     n=len(x)
@@ -212,7 +229,7 @@ def animal(hare,light=False):
         if hare:
             joints.extend([(0,1101,477,sgn*113),(j,1010,673,sgn*145),(j+1,1245,863,sgn*142),(j+2,1061,969,sgn*pawH)])
         else:
-            joints.extend([(0,1117,383,sgn*88),(j,1108,589,sgn*105),(j+1,1312,788,sgn*93),(j+2,1295,959,sgn*pawH)])
+            joints.extend([(0,1130,383,sgn*88),(j,1065,576,sgn*105),(j+1,1312,788,sgn*93),(j+2,1295,959,sgn*pawH)])
     joints=np.asarray([[p,z*scale,(1000-y)*scale,(x-ox)*scale] for p,x,y,z in joints])
     np.savez(out/(name+('-low' if light else '')+'.npz'),v=verts.astype('f'),f=f.astype('i'),uv=uv,weights=w,bones=idx,joints=joints)
 

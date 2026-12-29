@@ -110,16 +110,18 @@ class Tracks {
     for(let i=h.trail.length-1;i>=0;i--){
       const p=h.trail[i]
       const d=dist(p,h.wolf)
-      if(d>range||ice(p.x,p.z)<-.32)continue
-      if(p.kind==='wolf')this.wolf.push(p,p.yaw,.166,.201,1)
+      if(d>range)continue
+      // The trail remains readable in the hoarfrost on frozen stretches.
+      const tone=1+.64*smooth(.0,-.35,ice(p.x,p.z))
+      if(p.kind==='wolf')this.wolf.push(p,p.yaw,.166,.201,tone)
       else {
         const far=smooth(2,19,d)
-        if(p.foot>=2)this.hind.push(p,p.yaw,.164+far*.06,.231+far*.13,1)
-        else this.fore.push(p,p.yaw,.108+far*.04,.151+far*.1,1)
-        if(sense && p.foot===2){
+        if(p.foot>=2)this.hind.push(p,p.yaw,.164+far*.06,.231+far*.13,tone)
+        else this.fore.push(p,p.yaw,.108+far*.04,.151+far*.1,tone)
+        if(sense && p.foot>=2){
           const bright=.7+.23*Math.cos(time*4-d*.62)
           const strength=.28+smooth(100,0,h.elapsed-p.time)*.72
-          this.glow.push(p,p.yaw,.64+far*.35,.8+far*.32,bright*sense*strength,.036)
+          this.glow.push(p,p.yaw,.216+far*.235,.28+far*.29,bright*sense*strength*1.12,.025)
         }
       }
     }

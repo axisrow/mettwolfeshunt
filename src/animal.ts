@@ -1,10 +1,11 @@
 import * as T from 'three'
 import {binary,maps} from './assets.ts'
-import {type Hunt,type Body,stepPhase,stance,reach,strideTime} from './hunt.ts'
-import {tau,smooth,clamp,mix,random,delta,bearing,dist} from './math.ts'
+import {type Hunt} from './hunt.ts'
+import {Locomotion,parent} from './motion.ts'
+import {smooth,clamp,random,delta,bearing} from './math.ts'
 import {ground} from './terrain.ts'
 const V=T.Vector3
-const xAxis=new V(1,0,0)
+
 
 function skin(hare:boolean,low=false) {
   const b=binary((hare?'hare':'wolf')+(low?'-low':'')+'.skin')
@@ -31,6 +32,8 @@ function coat(base:T.BufferGeometry,hare:boolean){
   const ids=new Uint8Array(n*12),w=new Uint8Array(n*12)
   const rng=random(847),pos=base.getAttribute('position'),norm=base.getAttribute('normal'),tex=base.getAttribute('uv')
   const root=new V(),v=new V(),a=new V(),dir=new V(),side=new V(),normal=new V()
+  const sourceIds=base.attributes.skinIndex.array,sourceWeights=base.attributes.skinWeight.array
+  const influence=new Float32Array(29)
   let made=0
   for(let i=0;i<n;i++){
     const f=Math.floor(rng()*base.index!.count/3)*3
@@ -51,9 +54,23 @@ function coat(base:T.BufferGeometry,hare:boolean){
             ear?.28:isTail?.3:bone>=11?.04:root.z<-.35?.47:1)
     dir.addScaledVector(normal,-normal.dot(dir)).normalize().addScaledVector(normal,.25+.55*rng()).normalize()
     side.crossVectors(normal,dir).normalize().applyAxisAngle(dir,(rng()-.5)*2)
-    const length=(hare?.013:ear?.011:bone>=11?.017:isTail?.048:.032)*(.36+.92*rng())
+    const length=(hare?.010:ear?.011:bone>=11?.013:isTail?.046:.029)*(.36+.92*rng())
     const width=length*(.021+.059*rng())
     const br=.72+.27*rng()
+    // Interpolate weights at the actual root on the triangle. A nearest
+    // vertex approximation leaves tufts floating at the moving joints.
+    influence.fill(0)
+    for(let k=0;k<4;k++){
+      influence[sourceIds[4*l+k]]+=sourceWeights[4*l+k]*l0
+      influence[sourceIds[4*m+k]]+=sourceWeights[4*m+k]*m0
+      influence[sourceIds[4*r+k]]+=sourceWeights[4*r+k]*r0
+    }
+    let used=0
+    for(let k=0;k<influence.length && used<4;k++){
+      if(influence[k]<.5)continue
+      ids[12*made+used]=k
+      w[12*made+used++]=Math.round(influence[k])
+    }
     for(let j=0;j<3;j++){
       const index=made*3+j
       a.copy(root).addScaledVector(normal,-length*.087)
@@ -64,8 +81,8 @@ function coat(base:T.BufferGeometry,hare:boolean){
       uv[2*index]=Math.floor((tex.getX(l)*l0+tex.getX(m)*m0+tex.getX(r)*r0)*65535)
       uv[2*index+1]=Math.floor((tex.getY(l)*l0+tex.getY(m)*m0+tex.getY(r)*r0)*65535)
       for(let k=0;k<4;k++){
-        ids[4*index+k]=base.attributes.skinIndex.array[key*4+k]
-        w[4*index+k]=base.attributes.skinWeight.array[key*4+k]
+        ids[4*index+k]=ids[12*made+k]
+        w[4*index+k]=w[12*made+k]
         if(k<3)c[3*index+k]=Math.min(255,255*br*(j===0?1.16:.93))
       }
     }
@@ -176,126 +193,88 @@ export class Creature {
       }
     }
   }
-  // Each leg is solved in a sagittal plane, with a rolling ankle and a
-  // two-link triangle. Swing/stance times come from distance, not frame rate.
-  poseLeg(id:number,phase:number,blend:number,run:number,feetY:number,rush:number,settle:number){
-    const front=id<2,hare=this.hare
-    const bone=front?12+id*5:21+(id-2)*4
+  motion=new Locomotion()
+  private plane=new T.Quaternion()
+  private axis=new V()
+  private pass(first:number,end:number,amount:number){
     const b=this.bones,r=this.rest
-    const shoulder=front?2:0
-    const joint=(j:number)=>b[j].position
-    const offset=(i:number,base:number)=>r[i].clone().sub(r[base]).applyQuaternion(b[base].quaternion).add(joint(base))
-    const stanceTime=stance(hare,run)
-    const inAir=clamp((phase-stanceTime)/(1-stanceTime))
-    const lift=Math.sin(inAir*Math.PI)
-    const along=phase<stanceTime ? (2*phase/stanceTime-1):Math.cos(inAir*Math.PI)
-    const swing=along*blend
-    const jumping=Math.sin(Math.PI*rush)
-    if(front){
-      joint(bone-1).copy(offset(bone-1,2))
-      b[bone-1].rotation.x=-swing*.25
-      joint(bone).copy(offset(bone,bone-1))
-      joint(bone).y+=.03*lift*blend*(hare?.4:1)
-    }else{
-      joint(bone).copy(offset(bone,shoulder))
+    const a=b[first].position,e=b[end].position
+    const dy=e.y-a.y,dz=e.z-a.z
+    // Rotate a whole limb about the shoulder or hip, preserving its bend.
+    this.axis.set(0,dz,-dy)
+    const radius=this.axis.length()
+    this.plane.setFromAxisAngle(this.axis.normalize(),clamp(amount/Math.max(.14,radius),-.32,.32))
+    for(let i=first;i<=end;i++){
+      if(i!==first)b[i].position.copy(r[i]).sub(r[i-1]).applyQuaternion(b[i-1].quaternion).add(b[i-1].position)
+      b[i].quaternion.premultiply(this.plane)
     }
-    const p0=joint(bone),p1=joint(bone+1),p2=joint(bone+2),p3=joint(bone+3)
-    const angle=Math.atan2
-    const basePaw=r[bone+3]
-    const forward=hare?(front?-.14:.137):(front?-.338:.34)
-    p3.copy(basePaw)
-    p3.z=mix(basePaw.z,forward,blend)+reach(hare,run)*swing
-    p3.y+=blend*lift*(hare?.079:mix(.088,.217,run))+feetY
-    if(!hare){
-      p3.z+=front?-.17*jumping:.18*jumping
-      p3.z+=settle*(front?-.061:-.032)
-    }
-    const l1=r[bone].distanceTo(r[bone+1]),l2=r[bone+1].distanceTo(r[bone+2])
-    const ankle=r[bone+3].clone().sub(r[bone+2])
-    const rotation=hare?(front?swing*-.36-lift*.63:swing*-.65-lift*.71):
-        (front?-swing*.53-lift*blend*.87:-swing*.43-lift*blend*.36)
-    // For X rotation a downward-pointing ankle swings toward the muzzle.
-    ankle.applyAxisAngle(xAxis,rotation)
-    p2.copy(p3).sub(ankle)
-    const d=Math.hypot(p2.z-p0.z,p2.y-p0.y)
-    const bend=Math.acos(clamp((l1*l1+d*d-l2*l2)/(2*l1*Math.max(.006,d)),-.97,.992))
-    const phi=angle(p2.z-p0.z,p0.y-p2.y)+(front?bend:-bend)
-    const m=Math.max(l1,d*l1/(l1+l2))
-    p1.set(r[bone+1].x,p0.y-Math.cos(phi)*m,p0.z+Math.sin(phi)*m)
-    for(let i=bone;i<bone+3;i++){
-      const v1=r[i+1].clone().sub(r[i]),v2=joint(i+1).clone().sub(joint(i))
-      b[i].quaternion.setFromUnitVectors(v1.clone().normalize(),v2.clone().normalize())
-      b[i].scale.setScalar(1)
-      if(Math.abs(v1.y)>Math.abs(v1.z))b[i].scale.y=clamp(v2.length()/v1.length(),.82,1.21)
-      else b[i].scale.z=clamp(v2.length()/v1.length(),.82,1.21)
-    }
-    b[bone+3].rotation.x=-lift*blend*(front?.63:.36)*(1-inAir)
   }
   animate(hunt:Hunt,t:number){
     const hare=this.hare,a=hare?hunt.hare:hunt.wolf
     const feeding=hunt.phase==='feeding'||hunt.phase==='won'
-    const eat=feeding?smooth(.0,.48,hunt.finishTime):0
-    const run=hare?1:hunt.gallop
-    const rush=hare?0:1-hunt.lunge/strideTime
-    const attack=hare?0:Math.sin(rush*Math.PI)
+    const p=this.motion.animate(hunt,t,hare)
     const b=this.bones,r=this.rest
-    const cycles=a.cycle
-    const blending=smooth(.03,hare?2:1.55,a.speed)*(1-attack*.78)
-    const idle=Math.sin(3.21*t)*.005
     const gnd=ground(a.x,a.z)
-    this.group.position.set(a.x,gnd+a.lift,a.z)
-    this.group.rotation.set(0,-a.yaw,0,'YXZ')
-    if(hare&&feeding){
-      const muzzle=hunt.wolf
-      this.group.position.set(muzzle.x+.716*Math.sin(muzzle.yaw),ground(muzzle.x+.716*Math.sin(muzzle.yaw),muzzle.z-.716*Math.cos(muzzle.yaw))-.027,muzzle.z-.716*Math.cos(muzzle.yaw))
-      this.group.rotation.set(0,-muzzle.yaw-1.25,1.45,'YXZ')
-    }
     const c=Math.cos(a.yaw),s=Math.sin(a.yaw)
     const dy=(f:number,right=0)=>ground(a.x+s*f+c*right,a.z-c*f+s*right)-gnd
     const half=hare?.139:.35
-    const slope=clamp(Math.atan2(dy(half)-dy(-half),half*2),-.4,.4)
-    function spin(i:number,root:number,rx:number,ry=0,rz=0){
-      if(i!==root)b[i].position.copy(r[i]).sub(r[root]).applyQuaternion(b[root].quaternion).add(b[root].position)
-      b[i].rotation.set(rx,ry,rz,'YXZ')
+    const pitch=clamp(Math.atan2(dy(half)-dy(-half),half*2),-.42,.42)
+    const cross=clamp(Math.atan2(dy(0,.17)-dy(0,-.17),.34),-.32,.32)
+    const speed=smooth(.03,hare?2:1.75,a.speed)
+    const lean=clamp(-a.turn*(hare?.024:.062)*speed,-.185,.185)
+    // Rotate about the surface at the feet. Offsets and all bone vectors
+    // keep their length, including during blends between gaits.
+    this.group.position.set(a.x,gnd+a.lift,a.z)
+    this.group.rotation.set(pitch,-a.yaw,cross+lean,'YXZ')
+    if(hare&&feeding){
+      const w=hunt.wolf
+      const x=w.x+.67*Math.sin(w.yaw),z=w.z-.67*Math.cos(w.yaw)
+      this.group.position.set(x,ground(x,z)+.065,z)
+      this.group.rotation.set(0,-w.yaw-1.28,1.52,'YXZ')
     }
-    const p=tau*cycles
-    const leap=hare?0:attack*.133
-    const bound=hare?Math.sin(p-.75)*.028*blending:0
-    const bounce=blending*(hare?bound:mix(.014*Math.sin(2*p-2),.049*Math.sin(p-2.6),run))
-    const tilt=slope+blending*(hare?Math.sin(p)*.29:mix(.018*Math.sin(p),.114*Math.sin(p-.1),run))
-    const roll=clamp(-a.turn*.06*blending,-.225,.225)
-    const dip=eat+smooth(.25,.68,rush)*smooth(.99,.74,rush)*(hunt.lunge?1:0)
+    let look=0
+    if(hare)look=(1-speed)*.23*Math.sin(t*1.6)*(1-hunt.alert)
+    else{
+      const seeking=smooth(3.21,2.2,hunt.sniff)*smooth(.12,.76,hunt.sniff)
+      const point=clamp(delta(a.yaw,bearing(a,hunt.sensedAt)),-.8,.8)
+      look=-point*seeking-a.turn*.09+.106*Math.sin(t*.89)*(1-speed)*(feeding?.26:1)
+    }
+    const bend=-a.turn*.034*speed
     b[0].position.copy(r[0])
-    b[0].position.y+=bounce+leap+dy(-half)-dip*.035
-    spin(0,0,tilt,.022*Math.sin(p)*blending,roll)
-    spin(1,0,tilt+.058*Math.sin(p-.78)*run*blending-.13*dip,0,roll)
-    spin(2,1,tilt-.26*dip,0,roll)
-    b[2].position.y-=.088*dip
-    if(hare){
-      spin(3,2,tilt*.46-.08+.09*hunt.alert)
-      spin(4,3,tilt*.31-.09+.07*Math.cos(t*2.7)+.21*hunt.alert,.14*Math.sin(t*2.1))
-      spin(5,4,b[4].rotation.x)
-    }else{
-      const sniff=smooth(3.8,3.1,hunt.sniff)*smooth(1.6,2.4,hunt.sniff)
-      const point=clamp(delta(a.yaw,bearing(a,hunt.sensedAt)),-.79,.79)*smooth(.11,.87,hunt.sniff)
-      const look=-point*(1-sniff)*.85-a.turn*.099+(Math.sin(t*.89)*.102)*(1-blending)*(1-dip)
-      const chew=eat*Math.sin(t*5.7)
-      spin(3,2,tilt*.64+idle*4-.48*run*blending-.97*sniff-1.27*dip+.065*chew,look*.43,roll)
-      spin(4,3,tilt*.33-.155*blending+idle*4-.81*sniff-.82*dip+.126*chew,look,roll*.72)
-      spin(5,4,b[4].rotation.x-.065-.105*blending-.26*attack-.1*chew,look,roll*.72)
+    b[0].position.y+=p[30]
+    b[0].position.z-=p[29]
+    for(let i=0;i<29;i++){
+      const pr=parent[i]
+      if(i>0)b[i].position.copy(r[i]).sub(r[pr]).applyQuaternion(b[pr].quaternion).add(b[pr].position)
+      let yaw=i<3?(i-1)*bend:i===3?look*.41:i<8?look:0
+      let tilt=p[i],roll=0
+      if(i===6||i===7){
+        const twitch=Math.pow(Math.max(Math.sin(t*2.23+i*2.1),0),19)
+        tilt+=twitch*.14
+        roll=(i===7?1:-1)*(-.063+twitch*.105)
+      }
+      if(i>=8&&i<=10&&!hare){
+        yaw=.17*Math.sin(t*2-i*.47)-a.turn*.15
+        roll=.085*Math.sin(t*2.68-i*.6)
+      }
+      if(i>3&&i<8)tilt-=pitch*.27
+      b[i].rotation.set(tilt,yaw,roll,'YXZ')
     }
-    for(let i=0;i<2;i++){
-      const twitch=Math.pow(Math.max(Math.sin(t*2.23+i*2.1),0),19)
-      spin(6+i,4,b[4].rotation.x+blending*(hare?1.04:.46)+.14*twitch,b[4].rotation.y,(i?1:-1)*(-.09+twitch*.11)+roll)
-    }
-    for(let i=8;i<11;i++){
-      const tail=mix(0,.32+.44*run,blending)+.086*blending*Math.sin(p-i*.37)
-      spin(i,i===8?0:i-1,slope-tail*(hare?.1:1),.16*Math.sin(t*2-i*.47)-a.turn*.17,.09*Math.sin(t*2.68-i*.6))
-    }
-    for(let i=0;i<4;i++){
-      const phase=stepPhase(cycles,i,hare,run)
-      const lateral=(i%2===0?-1:1)*(hare?.056:.09)
-      this.poseLeg(i,phase,blending,run,dy((i<2?1:-1)*half,lateral)+leap,rush,dip)
+    if(speed>0){
+      for(const side of [0,1]){
+        const front=12+5*side,hind=21+4*side
+        const reach=b[front+3].position
+        const wrist=b[front+2].position
+        const foot=b[hind+3].position
+        const sign=side===0?-1:1
+        const crossed=smooth(hare?.20:.37,hare?.10:.135,Math.min(
+          reach.distanceTo(foot),wrist.distanceTo(foot),reach.distanceTo(b[hind+2].position),
+          wrist.distanceTo(b[hind+2].position)))*speed
+        if(crossed>.001){
+          this.pass(front,front+3,-sign*(hare?.013:.027)*crossed)
+          this.pass(hind,hind+3,sign*(hare?.052:.097)*crossed)
+        }
+      }
     }
     const blink=1-.92*smooth(.976,.999,Math.cos(t*1.67))
     for(const e of this.eyes){
@@ -303,6 +282,6 @@ export class Creature {
       e.scale.y=e.userData.height*blink
     }
     this.group.updateMatrixWorld(true)
-    this.mouth.set(0,-.071,-.215).applyMatrix4(this.bones[4].matrixWorld)
+    this.mouth.set(0,-.077,-.212).applyMatrix4(this.bones[4].matrixWorld)
   }
 }

@@ -9,20 +9,19 @@ export type Paw = Point & {yaw:number,time:number,kind:'wolf'|'hare',foot:number
 export type Signal='sniff'|'lunge'|'rustle'|'catch'|'miss'|'gasp'|'startle'
 export type Body = Point & {yaw:number,speed:number,cycle:number,lift:number,turn:number}
 const body=(p:Point,yaw:number):Body=>({...p,yaw,speed:0,cycle:0,lift:0,turn:0})
-const gaitOffset=[0,.5,.5,0]
-const gallopOffset=[.42,.54,0,.12]
-const hareOffset=[.53,.61,0,.03]
-
+// Footfall phases and contact positions match the fitted clips in art/retarget.py.
+// The trailing and leading feet swap sides between front and hind in gallop.
+const trotContacts=[0,.5,.5,0]
+const gallopContacts=[0,.123,.629,.507]
+const boundContacts=[.584,.624,.858,.869]
+const trotPlant=[.67,.67,-.057,-.057]
+const gallopPlant=[.698,.742,-.002,.035]
+const boundPlant=[.242,.251,.076,.071]
 export function stepPhase(phase:number,i:number,hare:boolean,gallop:number){
-  const shift=hare ? hareOffset[i] : mix(gaitOffset[i],gallopOffset[i],gallop)
+  const shift=hare ? boundContacts[i] : mix(trotContacts[i],gallopContacts[i],gallop)
   return (phase+3-shift)%1
 }
-export function reach(hare:boolean,run:number) {
-  return hare?.165:mix(.237,.405,run)
-}
-export function stance(hare:boolean,run:number){
-  return hare?.23:mix(.38,.206,run)
-}
+export const strideLength=(hare:boolean,run:number)=>hare?1.89:mix(1.88,3.96,run)
 
 export class Hunt {
   phase:RunState='hunt'
@@ -267,14 +266,14 @@ export class Hunt {
   feet(a:Body,hare:boolean,n:number){
     const last=a.cycle
     const run=hare?1:this.gallop
-    a.cycle+=n/(reach(hare,run)*2/stance(hare,run))
-    if(n<.001 || (!hare && (this.lunge||a.lift>.12)))return
+    a.cycle+=n/strideLength(hare,run)
+    if(n<.001 || a.lift>.09 || (!hare && this.lunge))return
     for(let i=0;i<4;i++){
       const prev=stepPhase(last,i,hare,run)
       const f=stepPhase(a.cycle,i,hare,run)
       if(prev<=f)continue
-      const right=(i%2?1:-1)*(hare?.069:.095)
-      const along=(i<2?1:-1)*(hare?.135:.36)+reach(hare,run)
+      const right=(i%2?1:-1)*(hare?(i<2?.045:.066):(i<2?.083:.094))
+      const along=(hare?boundPlant[i]+.024:mix(trotPlant[i],gallopPlant[i],run)+.032)-f*strideLength(hare,run)
       const p:Paw={...offset(a,a.yaw,along,right),yaw:a.yaw,time:this.elapsed,kind:hare?'hare':'wolf',foot:i}
       this.trail.push(p)
       if(this.trail.length>1300)this.trail.splice(0,100)
