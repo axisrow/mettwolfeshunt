@@ -1,0 +1,10 @@
+import {build} from 'esbuild'
+import {readFileSync as file,mkdirSync,writeFileSync} from 'node:fs'
+const assets = {wolf:'wolf.bin',hare:'hare.bin',tex:'rabbit.png'}
+for(const [k,v] of Object.entries(assets))assets[k]=file('work/'+v).toString('base64')
+const compiled=await build({entryPoints:['art/studio.ts'],bundle:true,format:'iife',target:'es2022',write:false,minify:true,legalComments:'inline'})
+const js='window.data='+JSON.stringify(assets)+';\n'+compiled.outputFiles[0].text
+const license=file('node_modules/three/LICENSE','utf8')
+mkdirSync('preview',{recursive:true})
+writeFileSync('preview/Motion.html',file('art/studio.html','utf8').replace('/*STUDIO*/',()=>js)+'<!--\n'+license+'-->')
+
