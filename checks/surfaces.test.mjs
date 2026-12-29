@@ -3,11 +3,52 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {outcrop} from '../src/granite.ts'
 import {SnowDepth,SnowCells,snowDivisions} from '../src/prints.ts'
-import {snowPatch} from '../src/landscape.ts'
-import {ground,creek} from '../src/terrain.ts'
+import {snowPatch,PlantWindow} from '../src/landscape.ts'
+import {ground,creek,Forest} from '../src/terrain.ts'
 import {crown} from '../src/trees.ts'
 
 const paw=(x,z,kind='wolf',foot=0,yaw=0)=>({kind,time:.4,x,z,yaw,foot})
+test('undergrowth keeps the same visible order on both sides of a moving window',()=>{
+  const {plants}=new Forest()
+  const patch=new PlantWindow()
+  let previous
+  for(const [x,z,reuse] of [[0,58,false],[8,50,true],[8.001,49.99,false],[4,53,true],[-89,-68,false],[-96,-63,true]]){
+    const groups=patch.around(plants,{x,z})
+    assert.equal(groups===previous,reuse)
+    previous=groups
+    for(let i=0;i<plants.length;i++){
+      assert.ok(groups[i].length<plants[i].length*.2)
+      for(const range of [16,25,38]){
+        const within=p=>Math.hypot(p.x-x,p.z-z)<=range
+        assert.deepEqual(groups[i].filter(within),plants[i].filter(within))
+      }
+    }
+  }
+})
+
+test('a remote step skips the snow upload, then appears exactly when the window reaches it',()=>{
+  const depth=new SnowDepth(),p=paw(0,0),q=paw(27,-51,'hare',3,.731)
+  depth.update([p],p)
+  const version=depth.texture.version
+  assert.equal(depth.update([p,q],p),false)
+  assert.equal(depth.texture.version,version)
+  assert.equal(depth.update([p,q],q),true)
+  const patch=depth.data.slice()
+  assert.ok(patch.some(n=>n>165))
+  assert.ok(patch.some(n=>n<128))
+  for(const dx of [-7,-2,2,7]){
+    const focus={x:q.x+dx,z:q.z-1}
+    depth.update([p,q],focus)
+    const fresh=new SnowDepth()
+    fresh.update([q],focus)
+    assert.deepEqual(depth.data,fresh.data)
+  }
+  depth.update([p,q],q)
+  assert.deepEqual(depth.data,patch)
+  assert.ok(depth.update([p],q))
+  assert.ok(depth.data.every(n=>n===137))
+})
+
 test('hanging sprays and both faces of each bough share its attachment to the trunk',()=>{
   for(let i=0;i<3;i++){
     const g=crown(i),b=g.attributes.bough

@@ -57,6 +57,17 @@ function stamp(kind:'wolf'|'hoof'|'boar'|'fore'|'hind'|'contact'|'halo'|'steam')
   return new T.CanvasTexture(c)
 }
 const locator=new T.Object3D()
+const decalTint=new T.Color()
+// A footprint never changes its slope on the snow. The wolf's body and
+// the moving feet use the live contact calculation instead.
+type Tilt={y:number,dx:number,df:number}
+const tilt=new WeakMap<Point,Tilt>()
+function incline(p:Point,yaw:number){
+  const y=ground(p.x,p.z)
+  const right=offset(p,yaw,0,.1)
+  const front=offset(p,yaw,.1)
+  return {y,dx:Math.atan2(ground(right.x,right.z)-y,.1),df:Math.atan2(ground(front.x,front.z)-y,.1)}
+}
 class Decal {
   batch:T.InstancedMesh<T.PlaneGeometry,T.MeshBasicMaterial>
   constructor(scene:T.Scene,key:Parameters<typeof stamp>[0],max:number,opacity:number,tint:number,additive=false){
@@ -83,23 +94,30 @@ class Decal {
     const b=this.batch
     if(b.count>=b.instanceMatrix.count)return
     const {x,z}=p
-    const y=ground(x,z)
-    const right=offset(p,yaw,0,.1)
-    const front=offset(p,yaw,.1)
-    const dx=Math.atan2(ground(right.x,right.z)-y,.1)
-    const df=Math.atan2(ground(front.x,front.z)-y,.1)
+    let slope=tilt.get(p)
+    if(!slope){
+      slope=incline(p,yaw)
+      if('foot' in p)tilt.set(p,slope)
+    }
+    const {y,dx,df}=slope
     locator.position.set(x,y+h,z)
     locator.scale.set(width,1,length)
     locator.rotation.set(df,-yaw,dx,'YXZ')
     locator.updateMatrix()
     b.setMatrixAt(b.count,locator.matrix)
-    b.setColorAt(b.count,new T.Color(color,color,color))
+    b.setColorAt(b.count,decalTint.setRGB(color,color,color))
     b.count++
   }
   end(){
-    this.batch.visible=this.batch.count>0
-    this.batch.instanceMatrix.needsUpdate=true
-    if(this.batch.instanceColor)this.batch.instanceColor.needsUpdate=true
+    const b=this.batch
+    b.visible=b.count>0
+    if(!b.visible)return
+    for(const attr of [b.instanceColor,b.instanceMatrix]){
+      if(!attr)continue
+      attr.clearUpdateRanges()
+      attr.addUpdateRange(0,b.count*attr.itemSize)
+      attr.needsUpdate=true
+    }
   }
 }
 class Tracks {
@@ -128,6 +146,7 @@ class Tracks {
     const range=sense?36:20
     for(let i=trail.length-1;i>=0;i--){
       const p=trail[i]
+      if(Math.abs(p.x-h.wolf.x)>range||Math.abs(p.z-h.wolf.z)>range)continue
       const d=dist(p,h.wolf)
       if(d>range)continue
       // The trail remains readable in the hoarfrost on frozen stretches.

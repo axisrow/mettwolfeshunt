@@ -78,15 +78,23 @@ for(const k of [-1,1]){
 for(const [x,z,r,h,t,a] of wolf)fox.push([x*.68,z*.67,r*.66,h*.72,t,a*.84])
 const pads={wolf,fox,roe,boar,fore,hind}
 
-// Positive lip around a soft depression. Preserve the deeper depression
-// when toes, pads or two subsequent steps overlap each other.
-function press(buf:Uint8Array,px:number,pz:number,cos:number,sin:number,pads:Pad[],power:number,phase:number){
+// A step is immutable once it enters the trail. Rasterize the pads in
+// world texels just once. The depth window scrolls in whole metres so
+// only the destination address and the fade at its rim change afterwards.
+type Impression={base:number,offset:Int16Array,pressure:Float64Array,powder:number,weight:number}
+function impress(p:Paw):Impression{
+  const px=p.x*samples-.5,pz=p.z*samples-.5
+  const cos=Math.cos(p.yaw),sin=Math.sin(p.yaw)
+  const set=p.kind==='hare'?p.foot<2?pads.fore:pads.hind:pads[p.kind]
+  const phase=Math.floor((p.time+14.2)*131-p.foot*511)
+  const base=Math.floor(px)+Math.floor(pz)*dim
+  const offset:number[]=[],pressure:number[]=[]
   const unit=samples*.01
-  for(const [x,z,rx,rz,slope,strength] of pads){
+  for(const [x,z,rx,rz,slope,strength] of set){
     const u=px+(x*cos-z*sin)*unit,v=pz+(x*sin+z*cos)*unit
     const radius=(Math.max(rx,rz)+3.6)*unit
-    const left=Math.max(0,Math.floor(u-radius)),right=Math.min(dim-1,Math.ceil(u+radius))
-    const top=Math.max(0,Math.floor(v-radius)),bottom=Math.min(dim-1,Math.ceil(v+radius))
+    const left=Math.floor(u-radius),right=Math.ceil(u+radius)
+    const top=Math.floor(v-radius),bottom=Math.ceil(v+radius)
     for(let j=top;j<=bottom;j++)for(let i=left;i<=right;i++){
       const dx=(i-u)/unit,dz=(j-v)/unit
       const f=dz*cos-dx*sin,side=dx*cos+dz*sin-f*slope
@@ -94,13 +102,18 @@ function press(buf:Uint8Array,px:number,pz:number,cos:number,sin:number,pads:Pad
       if(d>3.32)continue
       const a=i+j*73+phase
       const noise=((Math.imul(a^(a>>>11),17482713)>>>4)&255)/255-.5
-      const pressure=smooth(1.13,-1.13,d+.36*noise)
+      const pad=smooth(1.13,-1.13,d+.36*noise)
       const ridge=smooth(.03,1.29,d)*smooth(3.21,1.25,d)
-      const h=power*strength*((128+noise*14)*pressure-(32+16*noise)*ridge)
-      const index=i+j*dim,old=buf[index]-neutral
-      if(h>0&&h>old||h<old&&old<=0)buf[index]=clamp(Math.round(neutral+h),0,255)
+      const h=strength*((128+noise*14)*pad-(32+16*noise)*ridge)
+      if(h!==0){
+        offset.push(i+j*dim-base)
+        pressure.push(h)
+      }
     }
   }
+  const powder=smooth(-.32,.19,ice(p.x,p.z))
+  const weight=p.kind==='wolf'?1:p.kind==='hare'?.69:p.kind==='fox'?.78:1
+  return {base,offset:Int16Array.from(offset),pressure:Float64Array.from(pressure),powder,weight}
 }
 
 export class SnowDepth {
@@ -110,6 +123,9 @@ export class SnowDepth {
   origin=new T.Vector4(Infinity,Infinity,1/metres,1/dim)
   last?:Paw
   private previous?:Paw[]
+  private cache=new WeakMap<Paw,Impression>()
+  private visible:Paw[]=[]
+  private pending:Paw[]=[]
   lastLength=0
   marks:Paw[]=[]
   constructor(){
@@ -124,23 +140,37 @@ export class SnowDepth {
     this.previous=trail
     this.last=last
     this.lastLength=trail.length
-    o.set(x,z,1/metres,1/dim)
-    this.data.fill(neutral)
-    this.marks.length=0
+    // Ignore steps taken by distant prey. They still enter the field when
+    // the wolf follows that trail, including after a jump or a restart.
+    const next=this.pending
+    next.length=0
+    let dirty=x!==o.x||z!==o.y
     for(const p of trail){
       const u=p.x-x,v=p.z-z
-      if(u<0||v<0||u>metres||v>metres)continue
-      const radius=Math.min(u,v,metres-u,metres-v)
-      const fade=smooth(.16,1.14,radius)
-      if(!fade)continue
-      const powder=smooth(-.32,.19,ice(p.x,p.z))
-      const weight=p.kind==='wolf'?1:p.kind==='hare'?.69:p.kind==='fox'?.78:1
-      const set=p.kind==='hare'?p.foot<2?pads.fore:pads.hind:pads[p.kind]
-      // Include the window offset in texels to keep the fine grains locked
-      // to the print when the texture moves by a whole metre.
-      const phase=Math.floor((p.time+14.2)*131-p.foot*511)+(x+73*z)*samples
-      press(this.data,u*samples-.5,v*samples-.5,Math.cos(p.yaw),Math.sin(p.yaw),set,
-        weight*fade*(.34+.66*powder),phase)
+      // The largest impression fits in this 16 cm clear border.
+      if(u<=.16||v<=.16||u>=metres-.16||v>=metres-.16)continue
+      if(p!==this.visible[next.length])dirty=true
+      next.push(p)
+    }
+    if(!dirty&&this.visible.length===next.length)return false
+    this.pending=this.visible
+    this.visible=next
+    o.set(x,z,1/metres,1/dim)
+    const buf=this.data,first=(x+z*dim)*samples
+    buf.fill(neutral)
+    this.marks.length=0
+    for(const p of next){
+      let print=this.cache.get(p)
+      if(!print)this.cache.set(p,print=impress(p))
+      const {base,pressure,offset,powder,weight}=print
+      const u=p.x-x,v=p.z-z
+      const fade=smooth(.16,1.14,Math.min(u,v,metres-u,metres-v))
+      const power=weight*fade*(.34+.66*powder)
+      // Overlaps retain the deeper pad and the highest uncompacted lip.
+      for(let i=0;i<offset.length;i++){
+        const index=base-first+offset[i],old=buf[index]-neutral,h=pressure[i]*power
+        if(h>0&&h>old||h<old&&old<=0)buf[index]=clamp(Math.round(neutral+h),0,255)
+      }
       if(powder>.03)this.marks.push(p)
     }
     this.texture.needsUpdate=true

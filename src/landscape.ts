@@ -8,7 +8,7 @@ import {trunk,crown,shrub,farTree,snowSkirt,barkMaterial,deadfall,bare,understor
 import * as T from 'three'
 import {maps} from './assets.ts'
 import {type Point, clamp, smooth, dist} from './math.ts'
-import {Forest, ground, ice} from './terrain.ts'
+import {Forest, ground, ice, type Plant} from './terrain.ts'
 
 const instanceTint=new T.Color()
 const temp = new T.Object3D()
@@ -84,6 +84,27 @@ class Batch {
       attr.addUpdateRange(0,this.mesh.count*attr.itemSize)
       attr.needsUpdate=true
     }
+  }
+}
+
+const plantRange=38
+// The same window serves all quality levels, including a change on pause.
+// Retain the source order for overlapping cutouts and the shadow passes.
+export class PlantWindow {
+  private x=Infinity
+  private z=Infinity
+  private source?:Plant[][]
+  private groups:Plant[][]=[]
+  around(plants:Plant[][],eye:Point){
+    const pad=8
+    if(plants===this.source&&Math.abs(eye.x-this.x)<=pad&&Math.abs(eye.z-this.z)<=pad)
+      return this.groups
+    this.source=plants
+    this.x=eye.x
+    this.z=eye.z
+    this.groups=plants.map(set=>set.filter(p=>
+      Math.abs(p.x-this.x)<=plantRange+pad&&Math.abs(p.z-this.z)<=plantRange+pad))
+    return this.groups
   }
 }
 
@@ -181,6 +202,9 @@ export class Landscape {
   prey=this.wind.prey
   daylight:Daylight
   forest:Forest
+  private plants=new PlantWindow()
+  private treeHeights:Float64Array
+  private rockHeights:Float64Array
   detailed:Batch[]=[]
   bushes:Batch[]=[]
   distant:Batch[]=[]
@@ -213,6 +237,8 @@ export class Landscape {
   constructor(scene:T.Scene,forest:Forest,quality:Quality) {
     this.settings=quality
     this.forest=forest
+    this.treeHeights=Float64Array.from(forest.trees,p=>ground(p.x,p.z))
+    this.rockHeights=Float64Array.from(forest.rocks,p=>ground(p.x,p.z))
     this.sky.layers.enable(1)
     scene.background=new T.Color(0xc3d1db)
     this.daylight=new Daylight(scene)
@@ -340,14 +366,16 @@ export class Landscape {
     const length=low?63:mid?109:131
     const detail=this.wind.detail.value=low?9:mid?21:34
     const radius=low?13:mid?19:29
-    for(const p of this.forest.trees){
+    for(let i=0;i<this.forest.trees.length;i++){
+      const p=this.forest.trees[i]
       const {x,z,h,type}=p
+      if(Math.abs(x-cx)>length||Math.abs(z-cz)>length)continue
       const d=Math.hypot(x-cx,z-cz)
       if(d>length)continue
       const shadow=!low&&d<(mid?43:67)&&Math.abs(cx-x)<(mid?22:36)&&z<cz+(mid?22:37)
       const visible=!behind(x,z,d,2.1+h*.24)
       if(!visible&&!shadow)continue
-      const y=ground(x,z)
+      const y=this.treeHeights[i]
       const dir=Math.atan2(cx-x,cz-z)
       const bare=p.rot>5.85&&h>6
       if(shadow&&!bare){
@@ -391,10 +419,12 @@ export class Landscape {
       }
     }
     for(let i=0;i<this.forest.rocks.length;i++){
-      const p=this.forest.rocks[i],d=dist(p,cam.position)
-      if(d>(low?24:58)||behind(p.x,p.z,d,4))continue
+      const p=this.forest.rocks[i],reach=low?24:58
+      if(Math.abs(p.x-cx)>reach||Math.abs(p.z-cz)>reach)continue
+      const d=dist(p,cam.position)
+      if(d>reach||behind(p.x,p.z,d,4))continue
       const {x,z,h,r,rot}=p
-      const y=ground(x,z)
+      const y=this.rockHeights[i]
       const stump=r<.59&&h>r*.94&&i%4===0
       if(!stump){
         const detailed=low||d<Math.max(14,32*r)*(mid?.67:1)
@@ -417,9 +447,10 @@ export class Landscape {
         if(j===0||j===2)this.thicket[0].add(xx,ground(xx,zz)-.03,zz,a,.31,.32+size*.7,1.22)
       }
     }
-    for(let i=0;i<4;i++)for(const p of this.forest.plants[i]){
+    const groups=this.plants.around(this.forest.plants,cam.position)
+    for(let i=0;i<4;i++)for(const p of groups[i]){
       const d=dist(p,cam.position)
-      if(d>(low?16:mid?25:38)||behind(p.x,p.z,d,2))continue
+      if(d>(low?16:mid?25:plantRange)||behind(p.x,p.z,d,2))continue
       const {x,z,h,rot,width}=p,y=ground(x,z)
       const shade=.97+.22*Math.sin(rot*5)
       if(i===2){
