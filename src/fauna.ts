@@ -18,7 +18,26 @@ export const fauna={
 } as const
 export const pace=(kind:PreyKind)=>strides[fauna[kind].gait]
 // Radians turned between two successive contacts of the same paw.
-export const pivotStride=.875
+export const pivotStride=.78
+// The centre of a walking turn is beside the ribcage, just behind its
+// midpoint. Physics and the four planted paws use the same path.
+export const turnRadius=.46
+export const turnBack=.085
+export const pivotClock=(cycle:number,leg:number)=>(cycle+.26+(leg===0||leg===3?0:.5))%1
+export function turnFoot(leg:number,sign:number,angle:number){
+  const cx=sign*turnRadius
+  const x=(leg%2===0?-1:1)*(leg<2?.132:.153)-cx
+  const z=(leg<2?-.334:.445)-turnBack
+  const c=Math.cos(angle),s=Math.sin(angle)
+  return {x:cx+x*c+z*s,z:turnBack+z*c-x*s}
+}
+// The outer paws widen the stance in a bend. A paw further ahead or
+// behind the ribcage lands toward the inside of a circular path.
+export function trackLane(leg:number,z:number,curvature:number){
+  const sign=leg%2?1:-1
+  const lane=(leg<2?.072:.146)+Math.abs(curvature)*.048
+  return sign*Math.max(.043,lane+sign*curvature*(z*z-.154)*.5)
+}
 // Blend from the alert posture over the first push rather than in the few
 // milliseconds it takes an escaping animal to cross the speed threshold.
 export function preyWeight(speed:number,a:{running:boolean,escape:number}){

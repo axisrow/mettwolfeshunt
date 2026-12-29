@@ -99,9 +99,9 @@ kbd{font:700 .94em Text,Arial,sans-serif;justify-content:center;color:#fff;paddi
 #bite kbd{background:linear-gradient(90deg,#fbd296,#edb66a);color:#211d19;border-color:#ffc778;text-shadow:none;font-weight:800}
 #bite strong{font-weight:800}
 #pin,#slow{position:absolute;display:flex;align-items:center;text-align:center;gap:.45em;font-size:.88em;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;filter:drop-shadow(0 1px 4px #041e2e60)}
-#pin{transform:translate(-50%,-100%);flex-direction:column;gap:.06em}
-#pin span{background:#0d202fce;border:1px solid #ffffff63;border-radius:.42em;padding:.26em .68em}
-#pin svg{color:#ffd394;stroke-width:3px;width:1.56em;height:1.56em;filter:drop-shadow(0 1px 2px #08182a)}
+#pin{transform:translate(-50%,-100%);flex-direction:column;gap:.02em;font-size:1.03em}
+#pin span{background:#0d202fe6;border:1px solid #ffffff63;border-radius:.42em;padding:.24em .65em}
+#pin svg{color:#ffd394;stroke-width:1.5px;width:1.84em;height:1.58em;filter:drop-shadow(0 1px 2px #08182a)}
 #pin.ready span{background:#f8cb89;color:#181d21;border-color:#ffe7c0;text-shadow:none}
 #pin.out{flex-direction:row-reverse;transform:translate(-50%,-50%)}
 #pin.out.right{flex-direction:row}
@@ -109,6 +109,16 @@ kbd{font:700 .94em Text,Arial,sans-serif;justify-content:center;color:#fff;paddi
 #signal:not([hidden])~#slow{top:calc(var(--edge) + 8.6em)}
 #slow svg,#slow b{color:#ffcd8b}
 #slow b{min-width:3em;font-weight:800}
+#course{position:absolute;bottom:var(--edge);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:1em;padding:.78em 1.28em .92em 1em;color:#fff;min-width:18.8em;background:linear-gradient(112deg,#0b1926f2,#14283bea);backdrop-filter:blur(10px);box-shadow:0 3px 14px #13253333;border:1px solid #fff4;border-radius:.65em;overflow:hidden}
+#compass{position:relative;display:grid;place-items:center;width:3.26em;height:3.26em;border-radius:50%;border:1px solid #fbd49388;background:#fbc57c14;color:#ffd18e;flex:none}
+#compass svg{width:2.08em;height:2.08em;filter:drop-shadow(0 1px 3px #010f1b85)}
+#instruction{display:grid;gap:.24em;line-height:1.3}
+#command{font-size:1.26em;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+#action{color:#ffd18e;font-size:1em;font-weight:700}
+#closing{position:absolute;left:0;right:0;bottom:0;height:.28em;background:#ffffff36}
+#closing i{display:block;background:var(--amber);width:100%;height:100%;transform-origin:left}
+#hud:has(#pin:not([hidden])) #bite{min-width:14.8em;min-height:3.97em;font-size:1.28em;padding:.6em 1em;color:#211d19;background:linear-gradient(110deg,#ffdb9c,#f6bd6d);text-shadow:none;border-color:#fff1d2;box-shadow:0 0 0 4px #fbc57c7a,0 3px 18px #131c2b52}
+#hud:has(#pin:not([hidden])) #bite kbd{background:#112234;color:white;border:1px solid #0d1e2c}
 #shade{z-index:5;display:flex;align-items:center;justify-content:center;overflow:auto;background:#05111c85;backdrop-filter:blur(10px);padding:20px}
 #shade.result{backdrop-filter:none;background:linear-gradient(90deg,#081521d9,#06111c66 57%,#06131e08);justify-content:flex-start;padding-left:var(--gutter)}
 #result{text-align:left;align-items:flex-start;text-shadow:0 1px 9px #0c172656}
@@ -149,6 +159,7 @@ dl{display:grid;grid-template-columns:31% 1fr;font-size:14px;gap:7px;margin:2px 
 dt{color:var(--amber);font-weight:700}
 dd{margin:0}
 #settings>*{flex-shrink:0}
+#settings>p{font-size:13px;font-weight:600;line-height:1.55;margin-bottom:12px;color:#cad9e4}
 #sources{border-top:1px solid #ffffff28;font-size:14px;margin:0 0 15px}
 #sources summary,#sources a{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer}
 #sources summary{font-weight:700;list-style:none;padding:14px 0 8px}
@@ -171,7 +182,7 @@ dd{margin:0}
  #hud{font-size:12px}
  #timer{font-size:20px}
  #hint{bottom:calc(var(--edge) + 5em)}
- #bite{bottom:calc(var(--edge) + 4.28em)}
+ #bite,#course{bottom:calc(var(--edge) + 4.28rem)}
  #slow{top:calc(var(--edge) + 5em)}
  .animals{grid-template-columns:repeat(2,1fr)}
  #guide .animals button{padding:6px 6px 12px;gap:4px}
@@ -205,7 +216,9 @@ dd{margin:0}
  #start,.targetChoice{height:37px;font-size:13px;padding:0 1.05em}
  h1{font-size:min(11.45vh,7.5vw)}
  #scentBar,#strength,#objective{font-size:11px}#timer{font-size:17px}
- #hint,#bite{bottom:var(--edge);font-size:12px;max-width:40vw}
+ #hint,#bite,#course{bottom:var(--edge);font-size:12px;max-width:40vw}
+ #course{font-size:clamp(10px,1.9vw,12px);padding:.56em .8em .69em;min-width:18.1em}
+ #hud:has(#pin:not([hidden])) #bite{font-size:clamp(11px,2.4vw,14px);min-height:3.35em}
  #slow{top:calc(var(--edge) + 3.9em)}
  #signal:not([hidden])~#slow{top:calc(var(--edge) + 7.7em)}
  #signal{top:calc(var(--edge) + 3.8em)}

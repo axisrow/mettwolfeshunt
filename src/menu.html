@@ -40,7 +40,7 @@
       <button data-level="normal" aria-pressed="false">Обычный</button>
       <button data-level="hard" aria-pressed="false">Сложный</button>
     </div>
-    <div id="modeInfo" aria-live="polite">Замедление у цели и подсказка к прыжку</div>
+    <div id="modeInfo" aria-live="polite">Держите ↑ для погони. Пробел по сигналу.</div>
     <div id="launch">
       <button class="primary" data-action="start" id="start"><svg><use href="#play"/></svg><span>Начать охоту</span></button>
       <button class="targetChoice" data-action="guide" title="Выбрать добычу"><span id="targetName">Любая цель</span><svg><use href="#chevron"/></svg></button>
@@ -66,10 +66,15 @@
   <div id="strength"><svg><use href="#bolt"/></svg><div><small>Выносливость</small><div class="bar"><i></i></div></div></div>
   <div id="scentBar"><kbd>E</kbd><svg><use href="#wind"/></svg><span>Чутьё</span><i></i></div>
   <div id="signal" hidden><svg><use href="#arrow"/></svg><span>Взят след</span></div>
-  <div id="pin" hidden><span id="distance"></span><svg><use href="#chevron"/></svg></div>
+  <div id="pin" hidden><span id="distance"></span><svg viewBox="0 0 28 24"><path d="M2 3 14 8 26 3 14 21Z" fill="currentColor" stroke="#142331"/></svg></div>
   <div id="slow" hidden><svg><use href="#clock"/></svg><span>Замедление</span> <b></b></div>
   <div id="hint" hidden></div>
-  <div id="bite" hidden><kbd>Пробел</kbd><strong>Прыгайте!</strong></div>
+  <div id="course" hidden>
+    <div id="compass"><svg viewBox="0 0 36 36"><path d="M18 2 32 32 18 25 4 32Z" fill="currentColor" stroke-linejoin="round"/></svg></div>
+    <div id="instruction"><span id="command"></span><span id="action"></span></div>
+    <div id="closing"><i></i></div>
+  </div>
+  <div id="bite" role="status" hidden><kbd>Пробел</kbd><strong>Прыгайте!</strong></div>
 </section>
 <nav id="toolbar" aria-label="Быстрые настройки" hidden>
   <button class="round" data-action="sound" title="Отключить звук" aria-label="Отключить звук"><svg><use href="#sound"/></svg></button>
@@ -98,6 +103,7 @@
     <label for="volume">Громкость <span id="level"></span></label>
     <input id="volume" type="range" min="0" max="100" step="1" value="70">
     <h3>Управление</h3>
+    <p>В лёгком режиме держите ↑. Волк сам направится к добыче. Стрелками ← и → можно изменить курс. Когда появится «Прыгайте!», нажмите пробел.</p>
     <dl><dt>Стрелки</dt><dd>Бег, поворот, торможение</dd>
     <dt>Shift</dt><dd>Спринт</dd><dt>E</dt><dd>Принюхаться</dd>
     <dt>Пробел</dt><dd>Прыжок с захватом</dd><dt>Tab / 1–4</dt><dd>Переключить цель</dd>

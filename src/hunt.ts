@@ -1,10 +1,18 @@
 import {type Point, dist, bearing, smooth, delta, clamp, offset, mix, damp} from './math.ts'
 import {Forest, start, edge} from './terrain.ts'
-import {fauna,pace,preyKinds,strides,strideLength,stepPhase,legClock,advanceLeg,pivotStride,type Difficulty,type PreyKind,type Species} from './fauna.ts'
+import {fauna,pace,preyKinds,strides,strideLength,stepPhase,legClock,advanceLeg,
+  pivotStride,turnRadius,turnBack,pivotClock,turnFoot,trackLane,
+  type Difficulty,type PreyKind,type Species} from './fauna.ts'
 import {type Quarry,populate,flee} from './quarry.ts'
+import {bodyHit,travel,type Pose} from './travel.ts'
+import {approach,remaining,type Route} from './guide.ts'
 export {stepPhase,strideLength}
 export const limit=180
 export const strideTime=.39
+// The narrow contact window at the end of the leap must be sampled at the
+// same instants for prediction, slow motion and any display refresh rate.
+const strikeFrames=120
+const strikeTick=strideTime/strikeFrames
 export type RunState='hunt'|'feeding'|'won'|'lost'
 export type Control = {up:boolean,down:boolean,left:boolean,right:boolean,sprint:boolean}
 export const neutral=()=>({up:false,down:false,left:false,right:false,sprint:false})
@@ -14,6 +22,20 @@ export type Body=Point & {yaw:number,speed:number,cycle:number,lift:number,turn:
 const body=(p:Point,yaw:number):Body=>({...p,yaw,speed:0,cycle:0,lift:0,turn:0})
 const rushSpeed=(progress:number,scale:number)=>
   (11.4+3.46*Math.sin(progress*Math.PI))*mix(scale,1,smooth(.14,.46,progress))
+type Launch={yaw:number,scale:number}
+
+// Turn into the jump during take-off and keep the heading in flight. The
+// forecast uses exactly the same swept body and launch curve as the player.
+function pounce(forest:Forest,w:Body,plan:Launch,progress:number,dt:number){
+  const align=smooth(0,.23,progress),next=smooth(0,.23,progress+dt/strideTime)
+  const turn=align<1?(plan.yaw-w.yaw)*(next-align)/(1-align):0
+  const speed=rushSpeed(progress,plan.scale)
+  const dest=offset(w,w.yaw+turn*.5,speed*dt)
+  const result=travel(forest,w,{...dest,yaw:w.yaw+turn},false)
+  w.turn=damp(w.turn,0,20,dt)
+  w.speed=result.hit?0:speed
+  return result
+}
 
 // Keep prediction and the strike on the same collision model. Do not treat
 // proximity or the guidance marker as sufficient to win.
@@ -33,6 +55,15 @@ export class Hunt {
   contact?:{wolf:Body,quarry:Quarry,lunge:number,gallop:number,stop:Point & {yaw:number},prey:Point}
   pivotSpeed=0
   pivotPhase=0
+  supports:(Pose|undefined)[]=[]
+  gaze=0
+  bend=0
+  follow=0
+  route?:Route
+  obstruction?:'rock'|'tree'
+  private nextBearing=0
+  private manualSteer=0
+  private lastSight=-Infinity
   progressSpeed=0
   wolf=body(start,0)
   animals:Record<PreyKind,Quarry>
@@ -45,7 +76,11 @@ export class Hunt {
   sniff=0
   scentDelay=0
   lunge=0
-  rushScale=1
+  takeoffSpeed?:number
+  landing?:{time:number,lunge:number}
+  private flightRemainder=0
+  private flightFrame=0
+  launch:Launch={yaw:0,scale:1}
   cooldown=0
   missed=0
   rushes=0
@@ -75,12 +110,21 @@ export class Hunt {
   get gap(){return dist(this.quarry,this.wolf)}
   get available(){return this.phase==='hunt'&&this.lunge<=0&&this.cooldown<=0}
   get timeLeft(){return Math.max(0,limit-this.elapsed)}
+  get preyPace(){return this.difficulty==='easy'?.78:1}
+  get toJump(){
+    const interval=strideTime*.98
+    const reach=interval*(11.4+3.46*2/Math.PI)+.79+fauna[this.target].bite
+    return remaining(this.wolf,this.quarry,reach,interval)
+  }
+  get direction(){
+    return this.route??approach(this.forest,this.wolf,this.quarry)
+  }
   private face(a:Quarry){
     const w=this.wolf,gap=dist(w,a)
     const angle=delta(w.yaw,bearing(w,a))
     const assist=this.difficulty==='easy'
-    const limit=assist?.43:this.difficulty==='hard'?.09:.20
-    const point=offset(a,a.yaw,Math.min(.18,gap/22)*a.speed)
+    const limit=assist?.65:this.difficulty==='hard'?.09:.20
+    const point=offset(a,a.yaw,Math.min(assist?.31:.18,gap/(assist?15:22))*a.speed)
     const lead=delta(w.yaw,bearing(w,point))
     const turn=(gap<5.7&&Math.abs(angle)<(assist?.72:.48)&&this.forest.clear(w,a,.086))
       ?clamp(lead,-limit,limit):0
@@ -96,18 +140,14 @@ export class Hunt {
     // A copy includes the animal's steering state and private PRNG. Simulate
     // the next 390 ms without advancing the clock, footprints or actual RNG.
     const look=this.face(a)
-    const future={...w,yaw:look.yaw},prey={...a}
-    const dt=strideTime/48
-    for(let i=0;i<48;i++){
-      if((i+1)*dt>this.timeLeft*this.timeScale)return false
-      future.turn=damp(future.turn,0,13.5,dt)
-      future.yaw+=future.turn*dt
-      future.speed=rushSpeed(i/48,look.scale)
-      const p=offset(future,future.yaw,future.speed*dt)
-      this.forest.resolve(p,.24)
-      future.x=p.x;future.z=p.z
-      flee(prey,this.forest,future,dt)
-      if(touch(this.forest,future,prey,(i+1)/48))return true
+    const future={...w},prey={...a}
+    for(let i=0;i<strikeFrames;i++){
+      if((i+1)*strikeTick>this.timeLeft*this.timeScale)return false
+      const {end,hit}=pounce(this.forest,future,look,i/strikeFrames,strikeTick)
+      if(hit)return false
+      Object.assign(future,end)
+      flee(prey,this.forest,future,strikeTick,this.preyPace)
+      if(touch(this.forest,future,prey,(i+1)/strikeFrames))return true
     }
     return false
   }
@@ -117,6 +157,9 @@ export class Hunt {
     if(this.phase!=='hunt'||this.lunge)return
     this.target=kind
     this.pinned=pin
+    this.lastSight=-Infinity
+    this.route=undefined
+    this.obstruction=undefined
     if(announce){
       this.sniff=0
       this.hint((pin?'Цель выбрана · ':'Ближайшая цель · ')+fauna[kind].name,1.3)
@@ -147,13 +190,15 @@ export class Hunt {
     // Always permit an opportunistic pounce even if another trail was chosen.
     if(!this.intercept(this.quarry)){
       for(const kind of preyKinds){
-        if(kind!==this.target&&this.intercept(this.animals[kind])){this.target=kind;break}
+        if(kind!==this.target&&this.intercept(this.animals[kind])){this.pick(kind,this.pinned,false);break}
       }
     }
-    const plan=this.face(this.quarry)
-    this.wolf.yaw=plan.yaw
-    this.rushScale=plan.scale
+    this.launch=this.face(this.quarry)
+    this.obstruction=undefined
+    this.supports=[]
+    this.takeoffSpeed=Math.min(this.progressSpeed,this.wolf.speed)
     this.reverse=0
+    this.flightFrame=this.flightRemainder=0
     this.lunge=strideTime
     this.sniff=0
     this.missed=0
@@ -175,7 +220,7 @@ export class Hunt {
       const end=offset(w,yaw,d)
       const head=offset(end,yaw,bite)
       if(Math.max(Math.abs(head.x),Math.abs(head.z))>edge)continue
-      if(!this.forest.clear(w,end,.22)||!this.forest.clear(end,head,.13))continue
+      if(bodyHit(this.forest,w,{...end,yaw})||!this.forest.clear(end,head,.13))continue
       if(!this.forest.clear(h,head,.13)||!this.forest.clear(jaw,head,.12))continue
       stop={...end,yaw};prey=head
       break
@@ -190,13 +235,19 @@ export class Hunt {
     for(const kind of preyKinds){
       if(this.contact?.quarry.kind===kind)continue
       const a=this.animals[kind],running=a.running
-      const n=flee(a,this.forest,this.wolf,dt)
+      const n=flee(a,this.forest,this.wolf,dt,this.preyPace)
       if(!running&&a.running&&kind===this.target)this.signal('startle')
       if(n>0)this.feet(a,kind,n)
     }
   }
   step(dt:number,keys:Control){
     if(dt<=0||!Number.isFinite(dt))return
+    if(dt>1/60){
+      const steps=Math.ceil(Math.min(dt,limit+6)*90)
+      for(let i=0;i<steps&&this.phase!=='lost'&&this.phase!=='won';i++)
+        this.step(Math.min(dt,limit+6)/steps,keys)
+      return
+    }
     if(this.phase==='feeding'){
       this.finishTime+=dt
       this.simTime+=dt
@@ -225,10 +276,13 @@ export class Hunt {
     // Motion, steering, the entire lunge and recovery share one world clock.
     if(this.difficulty==='easy'){
       const gap=this.gap
-      const visible=gap<9 && this.forest.clear(this.wolf,this.quarry,.096)
+      // Do not accelerate just as a fleeing animal emerges from behind
+      // a narrow trunk. This grace period only affects time, never a hit.
+      if(gap<12&&this.forest.clear(this.wolf,this.quarry,.086))this.lastSight=this.simTime
+      const visible=this.simTime-this.lastSight<.5
       const facing=smooth(1.34,.53,Math.abs(delta(this.wolf.yaw,bearing(this.wolf,this.quarry))))
       const slow=visible&&(keys.up||this.wolf.speed>1.3||this.quarry.running||this.lunge)
-        ?smooth(9,3.8,gap)*facing:0
+        ?smooth(12,5,gap)*facing:0
       const aim=this.lunge?this.timeScale:1-.62*slow
       this.timeScale=damp(this.timeScale,aim,aim<this.timeScale?12:5.5,elapsed)
     }
@@ -238,32 +292,47 @@ export class Hunt {
     this.scentDelay=Math.max(0,this.scentDelay-elapsed)
     const active=elapsed*this.timeScale
     this.simTime+=active
+    if(this.landing&&this.simTime-this.landing.time>=.18)this.landing=undefined
     this.cooldown=Math.max(0,this.cooldown-active)
+    if(!this.cooldown)this.obstruction=undefined
     this.missed=Math.max(0,this.missed-active)
-    this.control(active,keys)
-    this.updateAnimals(active)
-    if(this.lunge>0){
-      this.lunge=Math.max(0,this.lunge-active)
-      const t=1-this.lunge/strideTime
-      if(touch(this.forest,this.wolf,this.quarry,t)){
-        this.capture(this.quarry)
-        return
-      }
-      for(const key of preyKinds){
-        if(key!==this.target&&touch(this.forest,this.wolf,this.animals[key],t)){
-          this.capture(this.animals[key])
-          return
-        }
-      }
-      if(!this.lunge){
-        this.cooldown=.74
-        this.missed=.27
-        this.signal('miss')
-        this.wolf.speed*=.46
-        if(this.rushes===1&&this.difficulty!=='hard')this.hint('Промах. Подберитесь ближе и прыгайте на повороте',2.45)
+    if(!this.lunge){
+      this.control(active,keys)
+      this.updateAnimals(active)
+    }else{
+      this.flightRemainder+=active
+      while(this.lunge>0&&this.flightRemainder>=strikeTick-1e-12){
+        this.flightRemainder-=strikeTick
+        this.control(strikeTick,keys)
+        this.updateAnimals(strikeTick)
+        if(!this.lunge)break // The path hit an obstacle before reaching prey.
+        if(this.strikeContact())return
       }
     }
     if(this.elapsed>=limit-1e-8){this.elapsed=limit;this.phase='lost'}
+  }
+  private strikeContact(){
+    const t=++this.flightFrame/strikeFrames
+    this.lunge=strideTime*(1-t)
+    if(touch(this.forest,this.wolf,this.quarry,t)){
+      this.capture(this.quarry)
+      return true
+    }
+    for(const key of preyKinds){
+      if(key!==this.target&&touch(this.forest,this.wolf,this.animals[key],t)){
+        this.capture(this.animals[key])
+        return true
+      }
+    }
+    if(!this.lunge){
+      this.cooldown=.74
+      this.missed=.27
+      this.signal('miss')
+      this.wolf.speed*=.46
+      if(this.difficulty==='easy')this.hint('Промах · Держите ↑',1.2)
+      else if(this.rushes===1&&this.difficulty==='normal')this.hint('Промах. Подберитесь ближе и прыгайте на повороте',2.45)
+    }
+    return false
   }
 
   control(dt:number,k:Control){
@@ -275,48 +344,110 @@ export class Hunt {
       if(w.speed<.88)this.reverse=Math.PI
     }
     if(turn)this.reverse=0
-    const steering=this.lunge?0:turn*mix(2.84,1.52,smooth(1,11,w.speed))
-    w.turn=damp(w.turn,steering,13.5,dt)
-    w.yaw+=w.turn*dt
     const reversing=this.reverse>0
-    let rotation=w.turn*dt
-    if(reversing){
-      const speed=1+3.2*smooth(0,.33,Math.min(Math.PI-this.reverse,this.reverse))
-      const theta=Math.min(this.reverse,dt*speed)
-      w.yaw+=theta
-      rotation+=theta
-      this.reverse-=theta
+    const easy=this.difficulty==='easy'
+    if(easy&&(!this.route||this.simTime>=this.nextBearing)){
+      this.route=approach(this.forest,w,this.quarry,this.route)
+      this.nextBearing=this.simTime+(this.gap<8?.026:.069)
     }
+    this.manualSteer=turn?.23:Math.max(0,this.manualSteer-dt)
+    const assist=easy&&k.up&&!k.down&&!this.manualSteer&&!reversing&&!this.lunge
+    const error=assist?delta(w.yaw,this.direction.heading):0
+    const steerRate=mix(2.72,1.48,smooth(1,11,w.speed))
+    const steering=assist?clamp(error*5.5,-steerRate,steerRate):turn*steerRate
+    let rotation=0
+    if(reversing){
+      const rate=.91+2.94*smooth(0,.27,Math.min(Math.PI-this.reverse,this.reverse))
+      rotation=Math.min(this.reverse,dt*rate)
+      this.reverse-=rotation
+      w.turn=this.reverse?rotation/dt:0
+    }else if(!this.lunge){
+      w.turn=damp(w.turn,steering,steering?9.3:12.8,dt)
+      if(Math.abs(w.turn)<.003)w.turn=0
+      rotation=w.turn*dt
+    }
+    // The eyes find the path first. The shoulder girdle turns next and
+    // the pelvis and tail follow, with less spinal bend at high speed.
+    const intent=this.lunge?0:reversing?1:steering/2.72
+    this.gaze=damp(this.gaze,intent,18,dt)
+    this.bend=damp(this.bend,clamp(w.turn/2.72,-1,1),12,dt)
+    this.follow=damp(this.follow,this.bend,6.6,dt)
     if(this.exhausted && this.stamina>=.37)this.exhausted=false
-    this.sprinting=k.up&&!k.down&&k.sprint&&!this.exhausted&&!this.lunge&&!this.missed
+    const autoSprint=easy&&(this.gap<16||this.running)&&Math.abs(error)<.68
+    this.sprinting=k.up&&!k.down&&(k.sprint||autoSprint)&&!this.exhausted&&!this.lunge&&!this.missed
     if(this.sprinting){
-      this.stamina=Math.max(0,this.stamina-dt/8.5)
+      const effort=autoSprint&&!k.sprint?.52:1
+      this.stamina=Math.max(0,this.stamina-dt*effort/8.5)
       if(!this.stamina){this.exhausted=true;this.signal('gasp')}
     }else if(!this.lunge){
       this.stamina=Math.min(1,this.stamina+dt*(w.speed<1?.22:.133))
     }
-    let speed=k.up&&!k.down ? (this.sprinting?11.8:4.25) : 0
+    let speed=k.up&&!k.down ? (this.sprinting?11.8:easy?7.2:4.25) : 0
+    speed*=1-(this.sprinting?.27:.16)*smooth(.28,1.92,Math.abs(w.turn))
+    if(assist){
+      speed*=smooth(1.33,.24,Math.abs(error))
+      const obstacle=this.direction.detour
+      if(obstacle){
+        const space=dist(w,obstacle)-obstacle.r
+        speed=Math.min(speed,mix(3.1,10.4,smooth(.9,4.3,space))*(1-.38*smooth(.16,.76,Math.abs(error))))
+      }
+      // Match the quarry's pace in the final strides. Leave time to react,
+      // but require the player to choose the instant of the jump.
+      if(this.gap<5.6){
+        const a=this.quarry
+        const along=Math.max(0,a.speed*Math.cos(delta(w.yaw,a.yaw)))
+        speed=Math.min(speed,Math.max(0,along+(this.gap-1.96)*1.44))
+      }
+    }
     if(this.sniff>3.1)speed=Math.min(speed,2.2)
     if(this.missed)speed*=.32
     w.speed=damp(w.speed,speed,speed===0?10:4.9,dt)
-    if(this.lunge){
-      const progress=1-this.lunge/strideTime
-      w.speed=rushSpeed(progress,this.rushScale)
+    const walking=this.lunge?0:smooth(1.82,.12,w.speed)
+    const arc=2*Math.sin(rotation*.5)*walking
+    const forward=w.speed*dt+turnRadius*Math.abs(arc)
+    const {end:p,hit}=this.lunge
+      ?pounce(this.forest,w,this.launch,this.flightFrame/strikeFrames,dt)
+      :travel(this.forest,w,{...offset(w,w.yaw+rotation*.5,forward,turnBack*arc),yaw:w.yaw+rotation},true)
+    if(hit&&this.lunge){
+      this.landing={time:this.simTime,lunge:this.lunge}
+      this.obstruction=hit.obstacle.kind==='rock'?'rock':'tree'
+      this.route=undefined
+      this.lunge=0
+      this.cooldown=.48
+      this.missed=.27
+      this.progressSpeed=this.gallop=0
+      this.signal('miss')
+      this.hint(this.obstruction==='rock'?'Путь закрыт. Обойдите камень':'Путь закрыт. Обойдите ель',1.8)
     }
-    const p=offset(w,w.yaw,w.speed*dt)
-    this.forest.resolve(p,.24)
     const displacement=dist(p,w)
     this.progressSpeed=damp(this.progressSpeed,displacement/dt,19,dt)
-    const pivot=rotation*smooth(1.8,.1,this.progressSpeed)
-    this.pivotSpeed=damp(this.pivotSpeed,pivot/dt,16,dt)
+    const pivot=(p.yaw-w.yaw)*walking
+    const curvature=clamp((p.yaw-w.yaw)/Math.max(.0001,displacement),-.78,.78)
+    this.pivotSpeed=damp(this.pivotSpeed,pivot/dt,19,dt)
+    const before=this.pivotPhase
     this.pivotPhase+=Math.abs(pivot)/pivotStride
     this.totalDistance+=displacement
-    w.x=p.x;w.z=p.z
+    w.x=p.x;w.z=p.z;w.yaw=p.yaw
     w.lift=this.forest.vault(w,.95)
     this.gallop=damp(this.gallop,smooth(4.3,8.2,this.progressSpeed),9,dt)
-    this.feet(w,'wolf',displacement)
+    if(walking>.6&&Math.abs(pivot)>.001&&w.lift<.09){
+      const sign=Math.sign(pivot)
+      for(let leg=0;leg<4;leg++){
+        const q=pivotClock(this.pivotPhase,leg)
+        if(q>=pivotClock(before,leg))continue
+        const at=sign*pivotStride*(q-.26)
+        const foot=turnFoot(leg,sign,at)
+        this.print({...offset(w,w.yaw,-foot.z,foot.x),kind:'wolf',yaw:w.yaw-at,time:this.elapsed,foot:leg})
+      }
+    }
+    this.feet(w,'wolf',Math.min(displacement,w.speed*dt),curvature)
   }
-  private feet(a:Body,kind:Species,n:number){
+  private print(p:Paw){
+    this.trail.push(p)
+    if(this.trail.length>1600)this.trail.splice(0,100)
+    this.landed(p)
+  }
+  private feet(a:Body,kind:Species,n:number,curvature=0){
     const last=a.cycle
     const run=this.gallop
     const spec=kind==='wolf'?undefined:pace(kind)
@@ -333,17 +464,21 @@ export class Hunt {
       }else{
         const before=a.legs![i]
         const after=a.legs![i]=advanceLeg(i,last,run,before,n)
+        if(after>1.28&&after<1.78)this.supports[i]=undefined
         if(after>=before)continue
         behind=after*mix(strides.trot.stance[i]*strides.trot.stride,strides.gallop.stance[i]*strides.gallop.stride,run)
       }
       if(n<.001||a.lift>.09||(kind==='wolf'&&this.lunge))continue
-      const side=kind==='wolf'?(i<2?.075:.1):i<2?fauna[kind].side:fauna[kind].hip
       const plant=spec?spec.touch[i]:mix(strides.trot.touch[i],strides.gallop.touch[i],run)
-      const along=plant+(kind==='hare'?.024:.032)-behind
-      const p:Paw={...offset(a,a.yaw,along,(i%2?1:-1)*side),yaw:a.yaw,time:this.elapsed,kind,foot:i}
-      this.trail.push(p)
-      if(this.trail.length>1600)this.trail.splice(0,100)
-      this.landed(p)
+      // Plant relative to the tangent at touchdown. Account for the wider
+      // arc of a front paw reaching forward into the next part of the bend.
+      const yaw=a.yaw-behind*curvature
+      const initial=offset(a,(yaw+a.yaw)*.5,-behind)
+      const lane=kind==='wolf'?trackLane(i,plant,curvature)
+        :(i%2?1:-1)*(i<2?fauna[kind].side:fauna[kind].hip)
+      const pad=offset(initial,yaw,plant,lane)
+      if(!spec)this.supports[i]={...pad,yaw}
+      this.print({...offset(pad,yaw,kind==='hare'?.024:.032),yaw,time:this.elapsed,kind,foot:i})
     }
   }
 }

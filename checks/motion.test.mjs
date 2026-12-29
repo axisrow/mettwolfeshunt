@@ -332,3 +332,86 @@ test('a pivot lifts alternating diagonals without dragging the supporting feet o
     if(key==='down')assert.ok(Math.abs(h.wolf.yaw-Math.PI)<1e-7)
   }
 })
+
+test('loaded paws hold their tracks through turns and direction changes at a trot and a gallop',()=>{
+  // Isolate curved locomotion from collisions and the vaulting animation.
+  const glade=new Forest()
+  glade.bins.clear()
+  for(const sprint of [false,true])for(const direction of [1,-1]){
+    const h=new Hunt(glade,8)
+    const feet=[],contact=paws.map(()=>0)
+    for(let i=0;i<320;i++){
+      const sign=i<72?0:i<173?direction:-direction
+      h.step(1/120,{...neutral(),up:true,sprint,left:sign<0,right:sign>0})
+      wolf.animate(h,h.simTime,true)
+      if(i<80)continue
+      const b=wolf.bones
+      assert.ok(b[20].position.x-b[15].position.x>.074)
+      assert.ok(b[28].position.x-b[24].position.x>.13)
+      for(const [j,id] of paws.entries()){
+        const q=h.wolf.legs[j]
+        if(q<.07||q>.93){feet[j]=null;continue}
+        const now=new T.Vector3().setFromMatrixPosition(b[id].matrixWorld)
+        if(!feet[j])feet[j]=now
+        const d=new T.Vector3().subVectors(now,feet[j])
+        assert.ok(Math.hypot(d.x,d.z)<.036,'paw '+id+' slipped in frame '+i)
+        const clearance=wolf.clearance(id,true)
+        assert.ok(clearance>=-1e-6&&clearance<.014)
+        contact[j]++
+      }
+    }
+    assert.ok(contact.every(n=>n>20))
+  }
+})
+
+test('a tree stops a jump without snapping to a standing pose on impact',()=>{
+  const h=new Hunt(forest,8),tree=forest.trees[0]
+  Object.assign(h.wolf,{x:tree.x,z:tree.z+3.6})
+  const points=[0,2,4,10,...paws]
+  const pose=()=>{
+    wolf.animate(h,h.simTime,true)
+    return points.map(i=>new T.Vector3().setFromMatrixPosition(wolf.bones[i].matrixWorld))
+  }
+  h.attack()
+  let prev=pose()
+  for(let i=0;i<90;i++){
+    h.step(1/120,neutral())
+    const current=pose()
+    if(h.landing){
+      for(const [j,p] of current.entries()){
+        assert.ok(p.distanceTo(prev[j])<.17,'snap at '+points[j]+' in frame '+i)
+        assert.ok(p.z>tree.z+tree.r)
+      }
+    }
+    prev=current
+  }
+  assert.ok(h.wolf.z>tree.z+tree.r+.95)
+  assert.equal(h.landing,undefined)
+  assert.ok(paws.every(id=>wolf.clearance(id,true)<.005))
+})
+
+test('the animated wolf stays outside the bark during head-on and glancing jumps',()=>{
+  const tree=forest.trees[0],mesh=wolf.mesh
+  const p=new T.Vector3(),count=mesh.geometry.attributes.position.count
+  const base=ground(tree.x,tree.z)-.22
+  for(const x of [0,tree.r+.08,-tree.r-.08]){
+    const h=new Hunt(forest,5)
+    Object.assign(h.wolf,{x:tree.x+x,z:tree.z+3.4})
+    h.attack()
+    let impact=false
+    for(let i=0;i<35;i++){
+      h.step(1/60,neutral())
+      if(h.landing)impact=true
+      wolf.animate(h,h.simTime)
+      // Check the actual skinned vertices against the two widest rings
+      // of the rendered trunk, including its irregular bark.
+      for(let j=0;j<count;j+=7){
+        mesh.getVertexPosition(j,p).applyMatrix4(mesh.matrixWorld)
+        const height=Math.min(1,Math.max(0,(p.y-base)/(.044*(tree.h+.2))))
+        const r=tree.h*(.022-.006*height)*1.064
+        assert.ok(Math.hypot(p.x-tree.x,p.z-tree.z)>r,'wolf entered bark at frame '+i)
+      }
+    }
+    assert.ok(impact)
+  }
+})

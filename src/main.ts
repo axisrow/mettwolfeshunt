@@ -15,8 +15,9 @@ const slider=el<HTMLInputElement>('#volume'),option=el<HTMLSelectElement>('#qual
 const msg=el('#hint'),stamp=el('#time'),job=el('#job'),refresh=el('#scentBar i'),power=el('.bar i')
 const signal=el('#signal'),arrow=el('#signal svg'),prompt=el('#bite')
 const pin=el('#pin'),distance=el('#distance'),chevron=el('#pin svg'),slow=el('#slow'),factor=el('#slow b')
+const course=el('#course'),compass=el('#compass svg'),command=el('#command'),action=el('#action'),bar=el('#closing i')
 const notes={
-  easy:'Замедление у цели и подсказка к прыжку',
+  easy:'Держите ↑ для погони. Пробел по сигналу.',
   normal:'Обычный темп и сигнал для прыжка',
   hard:'Скорость +24% · без подсказок к прыжку'
 }
@@ -162,28 +163,53 @@ function fail(err:unknown,network=false){
     contextLost?'Браузер потерял графический контекст. Перезапустите игру.':'Проверьте поддержку WebGL 2 и аппаратное ускорение в браузере. Попробуйте обновить страницу.'
   panel('error')
 }
+const metres=(n:number)=>(n<10?n.toFixed(1).replace('.',','):Math.round(n))+' м'
 function guidance(h:Hunt,ready:boolean){
   const easy=h.difficulty==='easy'
   pin.hidden=!easy
+  course.hidden=!easy||ready||h.lunge>0
   slow.hidden=!easy||h.timeScale>=.98
   if(!easy||!view)return
   if(!slow.hidden)factor.textContent='×'+h.timeScale.toFixed(2).replace('.',',')
   const point=view.marker(h)
   const turn=delta(view.angle,bearing(h.wolf,h.quarry))
   const x=(point.x+1)*innerWidth*.5,y=(1-point.y)*innerHeight*.5
-  const off=point.z>1||point.z< -1||x<40||x>innerWidth-40||y<0||y>innerHeight
+  const off=point.z>1||point.z< -1||x<53||x>innerWidth-53||y<0||y>innerHeight
   const right=turn>0
   pin.classList.toggle('ready',ready)
   pin.classList.toggle('out',off)
   pin.classList.toggle('right',off&&right)
-  pin.style.left=(off?(right?innerWidth-56:56):clamp(x,40,innerWidth-40))+'px'
+  pin.style.left=(off?(right?innerWidth-61:61):clamp(x,53,innerWidth-53))+'px'
   const obscured=(!signal.hidden||!slow.hidden)&&Math.abs(x-innerWidth*.5)<135
   const height=signal.hidden||slow.hidden?167:212
   const top=Math.min(innerHeight*.45,obscured?height:125)
   pin.style.top=(off?innerHeight*.45:clamp(y,top,innerHeight*.74))+'px'
   chevron.style.transform=off?'rotate('+(right?-90:90)+'deg)':''
-  const label=h.gap<10?h.gap.toFixed(1).replace('.',','):String(Math.round(h.gap))
-  distance.textContent=label+' м'
+  distance.textContent=metres(h.gap)
+  if(course.hidden)return
+  const route=h.direction
+  const heading=delta(h.wolf.yaw,route.heading)
+  const gap=h.toJump
+  const detour=route.detour
+  const forward=keys.has('ArrowUp')||keys.has('KeyW')
+  const blocked=h.obstruction??(detour&&h.gap<8?detour.kind:null)
+  const steering=Math.abs(heading)>.38
+  compass.style.transform='rotate('+heading+'rad)'
+  const close=gap<.05
+  let next=forward?'Держите ↑':'Удерживайте ↑'
+  if(steering&&forward)next=heading>0?'Правее →':'← Левее'
+  if(forward&&!steering&&gap<1.6)next='Приготовьтесь'
+  if(detour&&forward&&!blocked&&Math.abs(heading)>.1)next=heading>0?'Обход справа':'Обход слева'
+  if(blocked)next='Держите ↑'
+  if(h.cooldown>0&&!blocked)next='Промах · Держите ↑'
+  else if(h.exhausted&&!blocked)next='Сбавьте скорость'
+  let title='До прыжка '+metres(Math.max(gap,.1))
+  if(blocked)title=blocked==='rock'?'Обойдите камень':'Обойдите ель'
+  else if(h.cooldown>0)title='Передышка'
+  else if(close)title=steering?'Поверните к цели':'Ещё ближе'
+  if(command.textContent!==title)command.textContent=title
+  if(action.textContent!==next)action.textContent=next
+  bar.style.transform='scaleX('+(h.cooldown>0?clamp(1-h.cooldown/.74):blocked?0:clamp(1-gap/16,.04,.97))+')'
 }
 function refreshHud(){
   if(!round)return
@@ -211,21 +237,14 @@ function refreshHud(){
   guidance(h,ready)
   let hint=h.hintFor>0?h.nextHint:''
   if(Math.max(Math.abs(h.wolf.x),Math.abs(h.wolf.z))>139)hint='Край долины. Поверните назад'
-  else if(h.difficulty==='easy'&&h.gap<8&&h.available&&!ready){
-    const angle=delta(h.wolf.yaw,bearing(h.wolf,h.quarry))
-    if(!h.forest.clear(h.wolf,h.quarry,.096))hint='Обойдите препятствие'
-    else if(Math.abs(angle)>.46)hint=angle>0?'Поверните вправо →':'← Поверните влево'
-    else if(h.running&&!h.sprinting&&!h.exhausted&&h.gap>3)hint='Удерживайте Shift, чтобы ускориться'
-    else hint='Ещё ближе…'
-  }
-  else if(!hint&&h.exhausted)hint='Сбавьте скорость, чтобы восстановить силы'
-  else if(!hint&&h.difficulty!=='hard'){
+  else if(!hint&&h.exhausted&&h.difficulty!=='easy')hint='Сбавьте скорость, чтобы восстановить силы'
+  else if(!hint&&h.difficulty==='normal'){
     if(h.elapsed>4&&h.elapsed<10&&!h.running&&!h.scentDelay&&h.gap>20)hint='Нажмите E, чтобы взять след'
     else if(h.running&&h.escape<2&&!h.rushes&&!h.sprinting&&h.gap>5)hint='Удерживайте Shift, чтобы ускориться'
     else if(h.elapsed>20&&h.sniff===0&&h.gap>42&&h.elapsed%15<3)hint='Нажмите E, чтобы снова взять след'
   }
   if(msg.textContent!==hint)msg.textContent=hint
-  msg.hidden=!hint||ready||h.lunge>0
+  msg.hidden=!hint||ready||h.lunge>0||!course.hidden
 }
 function redraw(){
   if(round&&view){

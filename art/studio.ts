@@ -78,7 +78,8 @@ function shadows(scene:T.Scene,actor:Creature){
       if(!showGame)return
       const p=world.setFromMatrixPosition(actor.bones[j].matrixWorld)
       const h=(p.y-actor.rest[j].y)/size
-      obj.position.set(j?p.x:0,-.001,j?p.z:0)
+      obj.position.set(j?p.x:actor.group.position.x,-.001,j?p.z:actor.group.position.z)
+      obj.rotation.set(-Math.PI*.5,actor.group.rotation.y,0,'YXZ')
       obj.material.opacity=j?Math.max(0,1-7.5*h):.62
     }
   })
@@ -181,8 +182,9 @@ function stage(kind:Species){
     if(w>0 && (canvas.width!==Math.round(w*pr)||canvas.height!==Math.round(h*pr)))view.setSize(Math.round(w*pr),Math.round(h*pr),false)
     const jumping=action===(wolf?2:1)
     target.y=textured?(jumping?7:5.8):kind==='roe'?1.97:jumping?1.95:1.38
-    const scale=showGame?(extra?selected==='hare'?2.50:3.26:width):extent
-    target.z=extra?(selected==='hare'?-.06:-.31):0
+    const stepping=showGame&&wolf&&action===6
+    const scale=showGame?(stepping?2.68:extra?selected==='hare'?2.50:3.26:width):extent
+    target.z=stepping?-.24:extra?(selected==='hare'?-.06:-.31):0
     if(showGame)target.y={wolf:.523,hare:.218,roe:.577,boar:.406,fox:.258}[kind]
     const size=Math.max(scale,(!showGame&&jumping?.71:.54)*scale*w/h)
     cam.left=-(cam.right=size*.5)
@@ -323,6 +325,10 @@ async function main(){
     playing(true)
   }
   mode(location.hash==='#original'?'original':location.hash==='#pair'?'pair':'game')
+  if(location.hash==='#turn'){
+    document.querySelector<HTMLSelectElement>('header select')!.value='Разворот'
+    rate.value='.5'
+  }
   for(const id of ['game','original','pair'])byId(id).onclick=()=>mode(id)
   compare.onchange=()=>{mode('pair');compare.blur()}
   quarry.onchange=()=>{

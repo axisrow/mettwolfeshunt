@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {binary,maps} from './assets.ts'
 import {type Hunt} from './hunt.ts'
-import {fauna,resting,preyWeight,pivotStride,type Species} from './fauna.ts'
+import {fauna,resting,preyWeight,pivotStride,pivotClock,turnFoot,trackLane,type Species} from './fauna.ts'
 import {Locomotion,parent} from './motion.ts'
 import {smooth,clamp,random,delta,bearing,mix} from './math.ts'
 import {ground} from './terrain.ts'
@@ -243,9 +243,53 @@ export class Creature {
   private arcAim=new V()
   private arcBend=new V()
   private arcOld=new V()
-  // On a pivot, rotating a normal trot about the body would drag all four
-  // feet in circles. Counter-rotate a planted diagonal relative to the body
-  // and lift the other diagonal across the next arc. The two-link solve
+  // Preserve the stride's joint angles by aiming the whole leg at the
+  // footprint. The snow contact solve below handles height on sloping ground.
+  private followTrack(h:Hunt,weight:number){
+    const a=h.wolf,b=this.bones,r=this.rest
+    if(!a.legs||!weight)return
+    const c=Math.cos(a.yaw),s=Math.sin(a.yaw)
+    const curvature=clamp(a.turn/Math.max(a.speed,2.9),-.75,.75)
+    const lean=-h.bend*mix(.095,.29,smooth(2,10,a.speed))
+    for(let i=0;i<4;i++){
+      const anchor=h.supports[i]
+      const q=a.legs[i],fore=i<2,last=fore?15+i*5:24+(i-2)*4,first=last-3
+      const base=b[first].position
+      const toe=b[last].position
+      const sign=i%2?1:-1
+      // Start aiming during swing so touchdown doesn't snap the toes
+      // sideways, and release the old footprint gradually after toe-off.
+      const tangent=trackLane(i,clamp(toe.z,-.695,.68),curvature)
+      let x=mix(toe.x,tangent,q<1?1:.48+.52*smooth(1.38,1.97,q))
+      let z=0,turn=0
+      if(anchor&&q<1.26){
+        const dx=anchor.x-a.x,dz=anchor.z-a.z
+        const planted=smooth(1.26,1,q)*smooth(-.03,.095,q)
+        x=mix(x,dx*c+dz*s,planted)
+        z=clamp(-dx*s+dz*c-toe.z,-.06,.06)*planted
+        turn=clamp(a.yaw-anchor.yaw,-.45,.45)*planted
+      }
+      x=(x+Math.sin(lean)*toe.y)/Math.cos(lean)
+      x=clamp(sign*Math.max(.04,sign*x)-toe.x,-.14,.14)
+      const old=this.arcOld.subVectors(toe,base)
+      const goal=this.arcAim.copy(old)
+      goal.x+=weight*x
+      goal.z+=weight*z
+      if(q<1.17&&old.y<-.3){
+        const height=Math.sqrt(Math.max(.01,old.lengthSq()-goal.x**2-goal.z**2))
+        goal.y+=clamp(-height-old.y,-.028,.028)*smooth(1.17,1,q)
+      }
+      this.plane.setFromUnitVectors(old.normalize(),goal.normalize())
+      for(let j=first;j<last;j++){
+        b[j].quaternion.premultiply(this.plane)
+        b[j+1].position.subVectors(r[j+1],r[j]).applyQuaternion(b[j].quaternion).add(b[j].position)
+      }
+      b[last].rotation.y+=turn*weight
+    }
+  }
+  // Each pair steps around the same point as the walking turn. The outside
+  // pair covers more ground. Invert the arc under each loaded paw, then
+  // bring it forward on the unloaded half of its stride. The two-link solve
   // leaves each elbow and stifle on its own side of the bend plane.
   private pivot(phase:number,weight:number,sign:number){
     const b=this.bones,r=this.rest
@@ -258,18 +302,20 @@ export class Creature {
     }
     for(let i=0;i<4;i++){
       const fore=i<2,last=fore?15+i*5:24+(i-2)*4,from=last-3
-      const q=(phase+.26+(i===0||i===3?0:.5))%1
+      const q=pivotClock(phase,i)
       const swing=clamp((q-.52)/.48)
       const lift=Math.sin(swing*Math.PI)**2
       const theta=sign*pivotStride*(q-.26-smooth(0,1,swing))
-      const x=(i%2===0?-1:1)*(fore?.128:.171)
-      const z=r[last].z
-      const foot=this.arcFoot.set(x*Math.cos(theta)+z*Math.sin(theta),
-        r[last].y+(fore?.067:.072)*lift,z*Math.cos(theta)-x*Math.sin(theta))
+      const {x,z}=turnFoot(i,sign,theta)
+      const foot=this.arcFoot.set(x,r[last].y+(fore?.074:.079)*lift,z)
       foot.lerp(b[last].position,1-weight)
       const base=b[from].position
       const distal=this.arcDistal.subVectors(b[last].position,b[last-1].position)
-      distal.applyAxisAngle(this.target.set(1,0,0),-weight*(fore?.046+.45*lift:.12*lift))
+      // Roll the front pastern back as the loaded paw passes the shoulder.
+      // Keeping the neutral angle here would straighten the elbow too far
+      // and force the wrist to bend the wrong way at toe-off.
+      const roll=fore?.05+.45*lift+.32*smooth(-.36,-.19,z):.12*lift
+      distal.applyAxisAngle(this.target.set(1,0,0),-weight*roll)
       const aim=this.arcAim.copy(foot).sub(distal).sub(base)
       const l0=r[from+1].distanceTo(r[from]),l1=r[from+2].distanceTo(r[from+1])
       const distance=clamp(aim.length(),Math.abs(l0-l1)+.001,l0+l1-.001)
@@ -389,7 +435,8 @@ export class Creature {
     const travel=feeding?(hunt.contact?.[wolf?'wolf':'quarry']?.speed??0):a.speed
     const speed=(wolf?smooth(.03,1.75,travel):preyWeight(travel,hunt.animals[kind]))
       *(feeding?1-smooth(0,.38,hunt.finishTime):1)
-    const lean=clamp(-a.turn*(hare?.036:.062)*speed,-.2,.2)
+    const lean=wolf?-hunt.bend*mix(.095,.29,smooth(2,10,travel))*speed*(1-smooth(0,.35,hunt.finishTime))
+      :clamp(-a.turn*(hare?.036:.062)*speed,-.2,.2)
     // Rotate about the surface at the feet. Offsets and all bone vectors
     // keep their length, including during blends between gaits.
     const settle=feeding?smooth(0,.35,hunt.finishTime):0
@@ -430,18 +477,21 @@ export class Creature {
     else{
       const seeking=smooth(3.21,2.2,hunt.sniff)*smooth(.12,.76,hunt.sniff)
       const point=clamp(delta(a.yaw,bearing(a,hunt.sensedAt)),-.8,.8)
-      look=-point*seeking-a.turn*.09*(1-settle)+.106*Math.sin(t*.89)*(1-speed)*(feeding?.26:1)
+      look=-point*seeking-(hunt.gaze*.41+hunt.bend*.19)*(1-settle)+.106*Math.sin(t*.89)*(1-speed)*(feeding?.26:1)
     }
     // The forequarters lead the turn. The pelvis follows the heading lag
     // of the previous bound while the outside feet take a wider arc.
-    const bend=-a.turn*(hare?.039:.034)*speed
+    const bend=wolf?-hunt.bend*.17*(1-settle):-a.turn*(hare?.039:.034)*speed
     b[0].position.copy(r[0])
+    if(wolf)b[0].position.x+=.029*hunt.follow*(1-settle)
     b[0].position.y+=p[30]
     b[0].position.z-=p[29]
     for(let i=0;i<29;i++){
       const pr=parent[i]
       if(i>0)b[i].position.copy(r[i]).sub(r[pr]).applyQuaternion(b[pr].quaternion).add(b[pr].position)
       let yaw=i<3?(i-1)*bend:i===3?look*.41:i<8?look:0
+      if(wolf&&i===0)yaw=hunt.follow*.16*(1-settle)
+      if(wolf&&i===1)yaw=bend*.52
       let tilt=p[i],roll=0
       if(i===6||i===7){
         const twitch=Math.pow(Math.max(Math.sin(t*2.23+i*2.1),0),19)
@@ -450,7 +500,7 @@ export class Creature {
         if(hare)roll+=clamp(a.turn*.031,-.108,.108)*speed
       }
       if(i>=8&&i<=10&&!hare){
-        yaw=.17*Math.sin(t*2-i*.47)-a.turn*.15*(1-settle)
+        yaw=.17*Math.sin(t*2-i*.47)+(wolf?hunt.follow*(.21+.068*(i-8)):-a.turn*.15)*(1-settle)
         roll=.085*Math.sin(t*2.68-i*.6)
       }
       if(i>3&&i<8)tilt-=pitch*.27
@@ -481,6 +531,8 @@ export class Creature {
     }
     if(air<.006 && !(feeding&&!wolf)){
       const weight=wolf&&!feeding&&hunt.lunge===0?smooth(1.7,3.8,Math.min(hunt.progressSpeed,a.speed)):0
+      const curve=Math.max(Math.abs(hunt.bend),Math.abs(hunt.follow),Math.abs(a.turn)*.32)
+      if(weight>0)this.followTrack(hunt,weight*smooth(.018,.21,curve))
       this.plant(flat,weight?a.legs:undefined,weight)
     }
     const blink=1-.92*smooth(.976,.999,Math.cos(t*1.67))

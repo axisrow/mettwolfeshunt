@@ -7,7 +7,6 @@ import {Forest, ground, ice, type Tree} from './terrain.ts'
 const two = Math.PI*2
 const sign = [-1,1]
 const temp = new T.Object3D()
-type Bill = {x:number,y:number,z:number,rot:number,width:number,h:number}
 export const sunDir = new T.Vector3(.023,.29,-1).normalize()
 export type Quality = 'low'|'medium'|'high'
 const horizon = 184
@@ -227,6 +226,13 @@ function layer(map:T.Texture,cutout:number,shadow:T.Texture,subject:T.Vector3,pr
             cover=min(cover,smoothstep(radius*.64,radius,edge));
           }
           float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+          // Keep the solid centre of a young spruce visible when the
+          // quarry is behind it. Only soften the outer, flexible needles.
+          if (vRel.y>.01 && abs(vRel.x)<.55 && vRel.y<1.01 && vRange>1.3) {
+            #ifdef SAPLING
+              cover=max(cover,.81);
+            #endif
+          }
           if (cover<=noise) discard;
         }
         vec3 dir=normalize(vWorld-cameraPosition);
@@ -389,7 +395,6 @@ export class Landscape {
   prey=new T.Vector4(0,0,0,0)
   sun=new T.DirectionalLight(0xffce88,2.38)
   forest:Forest
-  plants:Bill[][]=[]
   detailed:Batch[]=[]
   bushes:Batch[]=[]
   distant:Batch[]=[]
@@ -441,6 +446,8 @@ export class Landscape {
     const spruce=layer(maps.spruce,.34,shade,this.subject,this.prey)
     const branch=layer(maps.branch,.55,shade,this.subject,this.prey)
     const brush=layer(maps.brush,.33,shade,this.subject,this.prey)
+    const sapling=layer(maps.brush,.33,shade,this.subject,this.prey)
+    sapling.defines={SAPLING:1}
     const rock=this.fullMat=rockMaterial()
     this.trunk=new Batch(scene,trunk(),bark,400)
     for(let i=0;i<3;i++){
@@ -451,19 +458,7 @@ export class Landscape {
       this.stones.push(new Batch(scene,this.fullRock[i],rock,220))
     }
     for(let i=0;i<4;i++){
-      this.bushes.push(new Batch(scene,shrub(i),brush,760))
-      this.plants.push([])
-    }
-    const rnd=random(5551)
-    for(let i=0;i<4280;i++){
-      const gx=rnd()*310-155,gz=rnd()*310-155
-      const type=Math.floor(rnd()*4)
-      for(let j=0;j<4;j++){
-        const x=gx+rnd()*3-1.5,z=gz+rnd()*3-1.5
-        if(ice(x,z)<.06 || (Math.abs(x)<1.9&&z>32&&z<62))continue
-        const h=(.25+rnd()**2*.63)*(type===2?1.5:type===0?.74:1)
-        this.plants[type].push({x,z,y:ground(x,z)-.057,rot:rnd()*6.28,h,width:h*(.74+rnd()*.68)})
-      }
+      this.bushes.push(new Batch(scene,shrub(i),i===2?sapling:brush,760))
     }
   }
   update(cam:T.PerspectiveCamera,focus:T.Vector3,angle:number){
@@ -497,7 +492,7 @@ export class Landscape {
     const cx=cam.position.x,cz=cam.position.z
     const behind=(x:number,z:number,d:number,r:number)=> (x-cx)*fwd.x+(z-cz)*fwd.z < d*.29-r
     const length=low?63:mid?109:131
-    const detail=low?4.8:mid?19:31
+    const detail=low?10:mid?19:31
     for(const p of this.forest.trees){
       const {x,z,h,type}=p
       const d=Math.hypot(x-cx,z-cz)
@@ -517,10 +512,10 @@ export class Landscape {
       if(d>(low?24:55)||behind(p.x,p.z,d,4))continue
       this.stones[i%3].add(p.x,ground(p.x,p.z)-.04,p.z,p.rot,p.r,p.h,1)
     }
-    for(let i=0;i<4;i++)for(const p of this.plants[i]){
+    for(let i=0;i<4;i++)for(const p of this.forest.plants[i]){
       const d=dist(p,cam.position)
       if(d>(low?16:mid?25:38)||behind(p.x,p.z,d,2))continue
-      this.bushes[i].add(p.x,p.y,p.z,p.rot,p.width,p.h,1)
+      this.bushes[i].add(p.x,ground(p.x,p.z)-.057,p.z,p.rot,p.width,p.h,1)
     }
     for(const b of [...this.detailed,...this.distant,...this.bushes,...this.stones,this.trunk])b.flush()
   }

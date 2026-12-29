@@ -30,6 +30,25 @@ async function snap(key){
   const prefix=quality==='low'?'':quality+'-'
   await p.screenshot({path:out+'/'+prefix+key+'.jpg',quality:94,timeout:60000})
 }
+async function checkCourse(){
+  const issues=await p.evaluate(()=>{
+    const hud=['#objective','#timer','#strength','#scentBar','#toolbar','#course','#bite','#pin','#slow','#signal']
+    const nodes=hud.map(s=>document.querySelector(s)).filter(e=>e.getClientRects().length)
+    const result=[]
+    for(let i=0;i<nodes.length;i++){
+      const el=nodes[i],a=el.getBoundingClientRect()
+      if(a.left<0||a.right>innerWidth||a.top<0||a.bottom>innerHeight||el.scrollWidth>el.clientWidth+1)
+        result.push(el.id+' clipped')
+      for(const other of nodes.slice(0,i)){
+        const b=other.getBoundingClientRect()
+        if(a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top)
+          result.push([el.id,other.id])
+      }
+    }
+    return result
+  })
+  assert.deepEqual(issues,[],JSON.stringify(p.viewportSize()))
+}
 async function loadRound(){
   // Texture decoding and painting each preparation stage may take different
   // numbers of frames. Step only requested paints, without advancing gameplay.
@@ -68,10 +87,22 @@ async function race(events,interval){
       if(!k[code]&&down[code])await p.keyboard.up(key)
     }
     down=k
-    if(!near&&gap<8){await snap('chase');near=true}
+    if(!near&&gap<8){
+      assert.ok(await check('#course'))
+      assert.ok(!await check('#bite'))
+      assert.match(await content('#command'),/^До прыжка \d+,\d м$/)
+      const metres=label=>Number(label.match(/[0-9,]+/)[0].replace(',','.'))
+      assert.ok(metres(await content('#distance'))>metres(await content('#command')))
+      await checkCourse()
+      await snap('chase')
+      near=true
+    }
     if(strike){
       if(await check('#bite'))bit=true
       if(await check('#slow'))slow=true
+      assert.ok(!await check('#course'))
+      assert.match(await content('#bite'),/Прыгайте!/)
+      await checkCourse()
       await snap('jump')
       await p.keyboard.press('Space')
     }
@@ -130,6 +161,10 @@ try {
   await select('#start')
   await loadRound()
   await snap('start')
+  assert.match(await content('#command'),/^До прыжка \d+ м$/)
+  assert.match(await content('#action'),/Удерживайте ↑/)
+  assert.ok(await check('#compass svg'))
+  await checkCourse()
   assert.match(await content('#job'),/лисицу/)
   assert.ok(await check('#pin'))
   await p.keyboard.press('Tab')
@@ -145,6 +180,35 @@ try {
   assert.match(await content('#job'),/кабана/)
   assert.equal(await content('#time'),'03:00')
   await p.keyboard.press('Digit1')
+  // The left key alone takes a short step towards the first mature spruce.
+  // Its trunk is reachable in one leap from the initial clearing.
+  await p.keyboard.down('ArrowLeft')
+  await tick(460)
+  await p.keyboard.up('ArrowLeft')
+  await snap('stepping')
+  await p.keyboard.press('Space')
+  await tick(340)
+  assert.ok(await check('#course'))
+  assert.ok(!await check('#bite'))
+  assert.match(await content('#command'),/Обойдите ель/)
+  assert.equal(await content('#action'),'Держите ↑')
+  await snap('tree')
+  await p.keyboard.press('Escape')
+  await select('#paused [data-action=restart]')
+  await loadRound()
+  await p.keyboard.press('Digit1')
+  await tick(20)
+  if(quality==='low'){
+    const original=p.viewportSize()
+    for(const [width,height] of [[320,568],[390,844],[568,320],[667,375],[800,600],[1440,900]]){
+      await p.setViewportSize({width,height})
+      await tick(16)
+      await checkCourse()
+      if(width===390||width===568)await snap('hud-'+width)
+    }
+    await p.setViewportSize(original)
+    await tick(16)
+  }
   await p.keyboard.down('ArrowUp')
   await tick(600)
   await p.keyboard.press('KeyE')
@@ -187,11 +251,11 @@ try {
   console.log('Offline menu, settings, movement, sprint, scent, miss, pause, blur and timeout passed.')
   const seed=7,period=quality==='high'?300:100
   const actions=pursuit(seed,period)
-  // The next random draw starts the second round. All following values are
+  // The next random draw starts the third round. All following values are
   // restored immediately so this does not change particles or distribution.
   await p.evaluate(seed=>{
     const random=Math.random
-    Math.random=()=>{Math.random=random;return (seed-2+.25)/0x3fffffff}
+    Math.random=()=>{Math.random=random;return (seed-3+.25)/0x3fffffff}
   },seed)
   await select('#result [data-action=restart]')
   await loadRound()
@@ -212,6 +276,7 @@ try {
     await select('#start')
     await loadRound()
     assert.ok(!await check('#pin'))
+    assert.ok(!await check('#course'))
     assert.ok(!await check('#slow'))
     assert.match(await content('#modeLabel'),level==='normal'?/Обычный/:/Сложный/)
     await p.keyboard.press('Escape')

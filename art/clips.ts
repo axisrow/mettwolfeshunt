@@ -1,6 +1,7 @@
 import type {Creature} from '../src/animal.ts'
 import {Hunt,neutral,strideTime,strideLength} from '../src/hunt.ts'
-import {fauna,pace,type Species} from '../src/fauna.ts'
+import {fauna,pace,turnRadius,turnBack,type Species} from '../src/fauna.ts'
+import {start} from '../src/terrain.ts'
 import {mix} from '../src/math.ts'
 
 // Same flat-ground poses for the offline viewer and the editable Blender actions.
@@ -27,21 +28,24 @@ export function actionsFor(kind:Species){
 export const actorNames={wolf:'Волк',hare:'Заяц',roe:'Косуля',boar:'Кабан',fox:'Лисица'}
 // The turn is driven by the same input and collision code as the down key.
 // Cache the recording so seeking is independent of the order of the frames.
-let turn:Array<{yaw:number,phase:number,speed:number}>
+let turn:Array<{x:number,z:number,yaw:number,phase:number,speed:number,gaze:number,bend:number,follow:number}>
 function turnAt(h:Hunt,phase:number){
   if(!turn){
     const sim=new Hunt(h.forest,5)
     const key={...neutral(),down:true}
     turn=Array.from({length:169},(_,i)=>{
       if(i>10)sim.step(1/120,key)
-      return {yaw:sim.wolf.yaw,phase:sim.pivotPhase,speed:sim.pivotSpeed}
+      return {x:sim.wolf.x-start.x-turnRadius,z:sim.wolf.z-start.z-turnBack,
+        yaw:sim.wolf.yaw,phase:sim.pivotPhase,speed:sim.pivotSpeed,
+        gaze:sim.gaze,bend:sim.bend,follow:sim.follow}
     })
   }
   const u=phase*(turn.length-1)
   const lo=Math.floor(u),hi=Math.ceil(u)
   h.pivotPhase=mix(turn[lo].phase,turn[hi].phase,u-lo)
   h.pivotSpeed=mix(turn[lo].speed,turn[hi].speed,u-lo)
-  h.wolf.yaw=mix(turn[lo].yaw,turn[hi].yaw,u-lo)
+  for(const key of ['yaw','x','z'] as const)h.wolf[key]=mix(turn[lo][key],turn[hi][key],u-lo)
+  for(const key of ['gaze','bend','follow'] as const)h[key]=mix(turn[lo][key],turn[hi][key],u-lo)
 }
 export function sampleAction(hunt:Hunt,actor:Creature,phase:number,action:number,prey?:Creature|null){
   const kind=actor.kind
@@ -53,7 +57,7 @@ export function sampleAction(hunt:Hunt,actor:Creature,phase:number,action:number
   a.turn=a.lift=0
   a.cycle=phase
   a.speed=spec.speed
-  hunt.pivotPhase=hunt.pivotSpeed=0
+  hunt.pivotPhase=hunt.pivotSpeed=hunt.gaze=hunt.bend=hunt.follow=0
   if(wolf&&action===6)turnAt(hunt,phase)
   hunt.gallop=a.speed>6?1:0
   hunt.lunge=wolf&&action===2?strideTime*(1-phase):0

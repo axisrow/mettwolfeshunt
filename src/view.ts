@@ -26,6 +26,7 @@ export class View {
   endAngle?:number
   altitude=0
   distance=3
+  chaseSpeed=0
   quality:Quality
   ready=false
   cpu=false
@@ -99,7 +100,9 @@ export class View {
     const w=h.wolf,cam=this.camera
     const end=smooth(.03,3.7,h.finishTime)
     if(h.phase==='feeding' && this.endAngle===undefined)this.endAngle=this.chooseSide(h)
-    const sprint=smooth(3,10,h.contact?h.contact.wolf.speed*(1-smooth(0,.72,h.finishTime)):w.speed)
+    const targetSpeed=h.contact?h.contact.wolf.speed*(1-smooth(0,.72,h.finishTime)):w.speed
+    this.chaseSpeed=this.ready?damp(this.chaseSpeed,targetSpeed,10,dt):targetSpeed
+    const sprint=smooth(3,10,this.chaseSpeed)
     const narrow=smooth(1.35,.54,cam.aspect)
     this.retain-=dt
     if(this.retain<=0 && w.speed>0.1){
@@ -109,11 +112,15 @@ export class View {
     // Keep an over-the-shoulder angle near the target, so the muzzle and
     // the crest of the back do not mask it during the final strides.
     const pursuit=smooth(11,2.4,h.gap)*(1-smooth(0,.64,h.finishTime))
-    const look=w.yaw + (this.orbit+.304*(1-sprint)+.214*sprint*pursuit)*(1-end)+(this.endAngle??1.38)*end
+    const turning=smooth(.15,2.4,Math.abs(h.pivotSpeed))
+    const shoulder=.304*(1-sprint)*(1-turning)+.214*sprint*pursuit
+    const look=w.yaw + (this.orbit+shoulder)*(1-end)+(this.endAngle??1.38)*end
     if(!this.ready)this.angle=look
-    this.angle+=delta(this.angle,look)*(1-Math.exp(-dt*9))
+    this.angle+=delta(this.angle,look)*(1-Math.exp(-dt*mix(9,5.6,turning)))
     const yaw=this.angle
-    const distance=3.12+sprint*.62+end*1.72+this.zoom*(1-end)+narrow*(.57+end*.85)
+    // Reserve room for the paws above the guidance bar even at full stride.
+    const guided=h.difficulty==='easy'?(1-end):0
+    const distance=3.12+sprint*.62+end*1.72+this.zoom*(1-end)+narrow*(.57+end*.85)+guided*.19
     const rise=1.48+sprint*(.59+.42*pursuit)+end*.12+this.pitch*(1-end)+.28*narrow
     const focus=offset(w,w.yaw,1.53+1.6*sprint-end*.91)
     const h0=ground(w.x,w.z)
@@ -138,7 +145,8 @@ export class View {
     const shift=smooth(3.55,5.08,h.finishTime)*(1-narrow)
     const track=offset(w,yaw,(1.93+1.15*sprint)*(1-end)*behind+.19*end,
       .142*(1-sprint)*(1-end)-shift*cam.aspect*.38)
-    cam.lookAt(track.x,this.altitude-.19+this.pitch*.14*(1-end)+.06*sprint,track.z)
+    const margin=guided*(.185+.28*smooth(720,350,innerHeight)+.14*narrow)
+    cam.lookAt(track.x,this.altitude-.19+this.pitch*.14*(1-end)+.06*sprint-margin,track.z)
     const fov=50+6.6*sprint+adjust*6.7+4*narrow-10*end
     cam.fov=this.ready?damp(cam.fov,fov,6,dt):fov
     cam.updateProjectionMatrix()

@@ -20,12 +20,17 @@ export function ground(x:number,z:number) {
 }
 export type Tree = {kind:'tree', x:number,z:number,r:number,h:number, rot:number, type:number, high:number}
 export type Stone = {kind:'rock', x:number,z:number,r:number,h:number, rot:number}
-export type Obstacle = Tree | Stone
+export type Plant = Point & {h:number,rot:number,width:number}
+export type Sapling = Plant & {kind:'sapling',r:number}
+export type Obstacle = Tree | Stone | Sapling
+export type Impact = {t:number,obstacle:Obstacle}
 const size=8
 const bin=(x:number,z:number)=>Math.floor(x/size)+Math.floor(z/size)*1000
 export class Forest {
   trees:Tree[]=[]
   rocks:Stone[]=[]
+  plants:Plant[][]=[[],[],[],[]]
+  saplings:Sapling[]=[]
   bins=new Map<number,Obstacle[]>()
   constructor(){
     const rng=random(0xe9122)
@@ -34,7 +39,8 @@ export class Forest {
       if(!this.bins.has(key))this.bins.set(key,[])
       this.bins.get(key)!.push(p)
       if(p.kind==='tree') this.trees.push(p)
-      else this.rocks.push(p)
+      else if(p.kind==='rock')this.rocks.push(p)
+      else this.saplings.push(p)
     }
     const pine=(x:number,z:number,h:number,type:number,high:number)=>{
       insert({kind:'tree',x,z,h,type,high,r:h*(.011+.005*rng())+.032,rot:rng()*6.28})
@@ -83,6 +89,30 @@ export class Forest {
       // The small neighbouring rock is a step, not a second collision wall.
       if(r>.93)stone(x+r,z+r*.39,r*.42,Math.min(.46,r*.32))
     }
+    // The trunk flares to .022 of the tree height at the snow line.
+    // Reserve a little extra room around the lowest, dense branch tiers.
+    for(const tree of this.trees){
+      tree.r=.022*tree.h+.045+.27*smooth(1.7,.58,tree.high*tree.h)
+    }
+    // Share the undergrowth layout with the renderer at every detail level.
+    // A young spruce has a solid stem. Grass and twigs can bend underfoot.
+    const rnd=random(5551)
+    for(let i=0;i<4280;i++){
+      const gx=rnd()*310-155,gz=rnd()*310-155
+      const type=Math.floor(rnd()*4)
+      for(let j=0;j<4;j++){
+        const x=gx+rnd()*3-1.5,z=gz+rnd()*3-1.5
+        if(ice(x,z)<.06 || (Math.abs(x)<1.9&&z>32&&z<62))continue
+        const h=(.25+rnd()**2*.63)*(type===2?1.5:type===0?.74:1)
+        const p={x,z,rot:rnd()*6.28,h,width:h*(.74+rnd()*.68)}
+        if(type!==2)this.plants[type].push(p)
+        else if(h>=.76&&!this.blocked(x,z,1.08,false)){
+          const sapling:Sapling={...p,kind:'sapling',r:.11+.17*p.width}
+          insert(sapling)
+          this.plants[type].push(sapling)
+        }else this.plants[0].push({...p,h:h*.47,width:p.width*.64})
+      }
+    }
   }
   near(x:number,z:number,fn:(a:Obstacle)=>void) {
     const k=bin(x,z)
@@ -94,7 +124,7 @@ export class Forest {
   blocked(x:number,z:number,r:number,skipLow=true) {
     let hit=false
     this.near(x,z,a=>{
-      if(skipLow && a.h<.51)return
+      if(skipLow && a.kind==='rock'&&a.h<.51)return
       if((x-a.x)**2+(z-a.z)**2<(a.r+r)**2) hit=true
     })
     return hit
@@ -103,7 +133,7 @@ export class Forest {
     p.x=clamp(p.x,-edge,edge)
     p.z=clamp(p.z,-edge,edge)
     this.near(p.x,p.z,a=>{
-      if(a.h<.51)return
+      if(a.kind==='rock'&&a.h<.51)return
       const d=dist(a,p), m=a.r+r
       if(d<m){
         const scale=m/(d||1)
@@ -115,14 +145,40 @@ export class Forest {
   vault(p:Point,r:number) {
     let height=0
     this.near(p.x,p.z,a=>{
-      if(a.h>=.51)return
+      if(a.kind!=='rock'||a.h>=.51)return
       height=Math.max(height,(a.h+.08)*smooth(a.r+r,a.r*.62,dist(p,a)))
     })
     return height
   }
+  // Earliest contact of a swept disk with a stem or a high boulder. Inspect
+  // each grid cell once, even if an entire jump fits in one simulation tick.
+  sweep(from:Point,to:Point,r:number,allowExit=false):Impact|null {
+    const dx=to.x-from.x,dz=to.z-from.z,len2=dx*dx+dz*dz
+    const pad=r+1.7 // Maximum boulder radius is 1.68 m.
+    const x0=Math.floor((Math.min(from.x,to.x)-pad)/size)
+    const x1=Math.floor((Math.max(from.x,to.x)+pad)/size)
+    const z0=Math.floor((Math.min(from.z,to.z)-pad)/size)
+    const z1=Math.floor((Math.max(from.z,to.z)+pad)/size)
+    let hit:Impact|null=null
+    for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
+      const bin=this.bins.get(x+1000*z)
+      if(!bin)continue
+      for(const obstacle of bin){
+        if(obstacle.kind==='rock'&&obstacle.h<.51)continue
+        const u=from.x-obstacle.x,v=from.z-obstacle.z
+        const c=u*u+v*v-(r+obstacle.r)**2
+        const dot=u*dx+v*dz
+        if(c<0&&!(allowExit&&dot>=0&&len2>0))return {t:0,obstacle}
+        if(dot>=0)continue
+        const disc=dot*dot-len2*c
+        if(disc<=0)continue
+        const t=(-dot-Math.sqrt(disc))/len2
+        if(t<=1&&(!hit||t<hit.t))hit={t:Math.max(0,t),obstacle}
+      }
+    }
+    return hit
+  }
   clear(a:Point,b:Point,r=.06) {
-    const count=Math.ceil(dist(a,b)/.28)
-    for(let i=1;i<=count;i++)if(this.blocked(mix(a.x,b.x,i/count),mix(a.z,b.z,i/count),r))return false
-    return true
+    return !this.sweep(a,b,r)
   }
 }

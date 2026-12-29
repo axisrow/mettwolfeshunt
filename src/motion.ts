@@ -49,9 +49,13 @@ export class Locomotion {
     const stride=wolf?strideLength(false,gait):pace(kind).stride
     const braking=contact?dist(a,live)/stride:0
     const phase=a.cycle+braking
-    const lunge=contact?.lunge??h.lunge
+    const lunge=contact?.lunge??h.landing?.lunge??h.lunge
     const travel=wolf&&h.elapsed>0&&!contact?Math.min(a.speed,h.progressSpeed):a.speed
-    const movement=wolf?smooth(.03,1.75,travel):preyWeight(travel,h.animals[kind])
+    let movement=wolf?smooth(.03,1.75,travel):preyWeight(travel,h.animals[kind])
+    if(wolf&&lunge&&h.takeoffSpeed!==undefined){
+      const progress=1-lunge/strideTime
+      movement=mix(smooth(.03,1.75,h.takeoffSpeed),movement,smooth(0,.23,progress))
+    }
     if(!wolf){
       const animal=h.animals[kind]
       const listen=smooth(0,1,animal.alert)
@@ -132,13 +136,14 @@ export class Locomotion {
     }
     if(lunge>0){
       const f=1-lunge/strideTime
-      const weight=smooth(0,.21,f)*smooth(1,.78,f)
+      const land=h.landing?smooth(0,.18,h.simTime-h.landing.time):0
+      const weight=smooth(0,.21,f)*smooth(1,.78,f)*(1-land)
       const drop=smooth(.12,.6,f)*smooth(.98,.77,f)
       // Keep the arc and the legs on the same timeline throughout the leap.
       sample(g,'gallop',.55+f*.79+braking,true)
       blend(p,g,weight)
       sample(m,'strike',.12+.6*f)
-      p[30]+=.137*weight*(1-drop*.93)
+      p[30]+=.137*weight*(1-drop*.93)-.03*Math.sin(land*Math.PI)**2
       p[3]=mix(p[3],m[3]*.66-.46-.46*drop,weight)
       p[4]=mix(p[4],m[4]*.6-.32-.38*drop,weight)
       p[5]=p[4]-.075-.24*weight

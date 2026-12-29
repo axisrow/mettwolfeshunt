@@ -29,8 +29,11 @@ async function seek(value){
   await frame()
 }
 try{
+  await p.evaluate(()=>{location.hash='turn'})
   await p.setContent(readFileSync('preview/Motion.html','utf8'))
   await p.waitForFunction(()=>document.querySelector('output').textContent.length>0,undefined,{timeout:60000})
+  assert.equal(await p.locator('header select').first().inputValue(),'Разворот')
+  assert.equal(await p.locator('#rate').inputValue(),'.5')
   assert.equal(await p.locator('#game').getAttribute('aria-pressed'),'true')
   assert.equal(await p.locator('#quarry').isVisible(),true)
   await click('#original')

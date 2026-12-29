@@ -125,7 +125,7 @@ function chooseDirection(h:Quarry,forest:Forest,w:Body){
 }
 
 // Returns the distance actually travelled. Phase is advanced by the caller.
-export function flee(h:Quarry,forest:Forest,w:Body,dt:number){
+export function flee(h:Quarry,forest:Forest,w:Body,dt:number,pace=1){
   const d=dist(h,w),spec=fauna[h.kind]
   if(!h.running){
     const noise=spec.alert+smooth(0,11,w.speed)*spec.hearing
@@ -153,7 +153,7 @@ export function flee(h:Quarry,forest:Forest,w:Body,dt:number){
   h.turn=damp(h.turn,turn/dt,12,dt)
   const cornering=Math.abs(turn/dt)
   const launch=1-.82*smooth(.73,1.9,Math.abs(delta(h.yaw,h.targetAngle)))
-  const speed=(spec.run-smooth(1,9,h.escape)*spec.fade-cornering*.184)*(1-smooth(23,36,d)*.82)*launch
+  const speed=(spec.run-smooth(1,9,h.escape)*spec.fade-cornering*.184)*(1-smooth(23,36,d)*.82)*launch*pace
   h.speed=damp(h.speed,stopping?0:speed,stopping?6.6:h.kind==='boar'?5.4:9,dt)
   const p=offset(h,h.yaw,h.speed*dt)
   forest.resolve(p,spec.size)
