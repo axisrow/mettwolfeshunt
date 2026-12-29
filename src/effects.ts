@@ -244,12 +244,16 @@ export class Weather {
       void main(){
         float age=time-params.x;
         float t=clamp(age/max(.01,params.y),0.,1.);
-        vec3 p=position+velocity*age;
-        if(params.z<.3)p.y-=.91*age*age;
+        bool water=params.z>=.3;
+        vec3 p=position+velocity*(water?(1.-exp(-age*1.97))*.51:age);
+        if(water){
+          p.y+=age*age*.093;
+          p.x+=.056*age*sin(time*3.1+params.z*47.);
+        }else p.y-=.91*age*age;
         vec4 mv=viewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*mv;
         gl_PointSize=clamp(screenY*params.z*(.18+t)/max(.01,-mv.z),1.,156.);
-        weight=(1.-t)*smoothstep(0.,.21,t)*.43;
+        weight=(1.-t)*smoothstep(0.,.23,t)*(water?.137:.43);
       }`,
       fragmentShader:`
       varying float weight;
@@ -288,10 +292,10 @@ export class Weather {
     }
     if(this.clock>=this.nextBreath){
       this.nextBreath=this.clock+(h.wolf.speed>3?.47:1.55)
-      for(let i=0;i<7;i++){
-        const a=h.wolf.yaw+(Math.random()-.5)*.81
-        const k=.46+Math.random()*.72, m=wolf.mouth
-        this.emit(m.x,m.y,m.z,Math.sin(a)*k+.13,Math.random()*.41+.14,-Math.cos(a)*k,.99+i*.05,.44+.06*i)
+      for(let i=0;i<8;i++){
+        const a=h.wolf.yaw+(Math.random()-.5)*.66
+        const k=.48+Math.random()*.75, m=wolf.mouth
+        this.emit(m.x,m.y,m.z,Math.sin(a)*k+.13,Math.random()*.48+.11,-Math.cos(a)*k,.94+i*.043,.39+.063*i)
       }
     }
   }

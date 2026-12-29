@@ -137,7 +137,7 @@ const grade=common+`
     float amount=engagement*smoothstep(optics.x+1.6,optics.x+8.,depth);
     // Focus is held on the chase. Permit just a few pixels of falloff
     // behind the subjects in the final, longer-lens shot.
-    vec2 blur=inverseSize*(1.+3.05*amount);
+    vec2 blur=inverseSize*(1.+.42*amount);
     soft+=under(uv0+blur*vec2(.924,.382));
     soft+=under(uv0+blur*vec2(.382,-.924));
     soft+=under(uv0+blur*vec2(-.924,-.382));
@@ -145,7 +145,15 @@ const grade=common+`
     soft*=.25;
     vec3 sharpen=clamp(film-soft,vec3(-.052),vec3(.052));
     film+=sharpen*(.067+.142*edge)*(1.-amount);
-    film=mix(film,soft,amount*.79);
+    if(amount>.001){
+      // A soft second ring at a different angle avoids the four ghost
+      // images of a thin branch produced by widely spaced diagonal taps.
+      vec2 span=inverseSize*amount*2.35;
+      vec3 farRing=under(uv0+span*vec2(1.,0.))+under(uv0-span*vec2(1.,0.));
+      farRing+=under(uv0+span*vec2(.5,.866))+under(uv0-span*vec2(.5,.866));
+      farRing+=under(uv0+span*vec2(.5,-.866))+under(uv0-span*vec2(.5,-.866));
+      film=mix(film,soft*.66+farRing*(.34/6.),amount*.89);
+    }
     film*=mix(vec3(.934,1.,1.076),vec3(1.),light.x)*light.x;
     vec3 skylight=vec3(.48,.609,.751);
     float mist=light.y*(.053+.042*face);

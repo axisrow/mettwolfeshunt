@@ -86,7 +86,9 @@ export class SnowDepth {
       const powder=smooth(-.32,.19,ice(p.x,p.z))
       const weight=p.kind==='wolf'?1:p.kind==='hare'?.69:p.kind==='fox'?.78:1
       const set=p.kind==='hare'?p.foot<2?pads.fore:pads.hind:pads[p.kind]
-      const phase=Math.floor((p.time+14.2)*131-p.foot*511)
+      // Include the window offset in texels to keep the fine grains locked
+      // to the print when the texture moves by a whole metre.
+      const phase=Math.floor((p.time+14.2)*131-p.foot*511)+(x+73*z)*samples
       press(this.data,u*samples-.5,v*samples-.5,Math.cos(p.yaw),Math.sin(p.yaw),set,
         weight*fade*(.34+.66*powder),phase)
       if(powder>.03)this.marks.push(p)

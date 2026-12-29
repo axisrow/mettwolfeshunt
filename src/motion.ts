@@ -87,11 +87,28 @@ export class Locomotion {
       if(eating){
         g.set(p)
         p.fill(0)
-        p[0]=-.22;p[1]=-.18;p[3]=-.2;p[4]=-.14
-        p[6]=.9;p[7]=1.06
-        p[12]=.49;p[17]=.36
-        p[21]=-.26;p[25]=-.41
-        blend(p,g,contact?smooth(.31,0,h.finishTime):0)
+        p[0]=-.16;p[1]=-.24;p[2]=-.12
+        p[3]=-.26;p[4]=p[5]=-.36
+        // The elbow bends toward the brisket. Stifle and hock fold in
+        // opposite directions. The upper pair remains less extended.
+        if(kind==='hare'){
+          p.set([1.37,1.19,.47,.46,.39],6)
+          p.set([.17,-.44,.52,-.04,-.23, .14,-.28,.39,-.27,-.28],11)
+          p.set([.88,.16,.41,.13, .54,.25,.02,-.08],21)
+        }else{
+          p[6]=.51;p[7]=.69
+          p.set([-.15,-.43,.41,.06,-.07, .14,-.26,.27,-.06,-.12],11)
+          p.set([.44,.1,.25,.02, .19,.11,-.03,-.05],21)
+        }
+        if(contact){
+          const t=h.finishTime
+          // A shoulder lands first. The paws and ears lag a fraction of
+          // a stride behind the torso and settle into the snow independently.
+          for(let i=0;i<count;i++){
+            const delay=i===6||i===7?.13:i>=21&&i<29?.081:i>=11&&i<21?.031:0
+            p[i]=mix(g[i],p[i],smooth(delay,.341+delay,t))
+          }
+        }
       }
       return p
     }
@@ -153,6 +170,14 @@ export class Locomotion {
       // Stay in the low part of the feeding action so the nose is in reach.
       const settle=smooth(0,.42,h.finishTime)
       blend(p,clips.feedPose[0],settle)
+      const impact=smooth(.04,.21,h.finishTime)*smooth(.53,.235,h.finishTime)
+      p[1]-=.087*impact
+      p[2]-=.063*impact
+      p[12]-=.083*impact
+      p[17]-=.11*impact
+      p[13]+=.074*impact
+      p[18]+=.064*impact
+      p[30]-=.034*impact
       sample(m,'eat',.233+.067*Math.sin(h.finishTime*4.4))
       const chew=Math.sin(h.finishTime*7.3)
       p[3]+=settle*resting[h.target].neck

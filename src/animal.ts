@@ -513,7 +513,7 @@ export class Creature {
       if(wolf&&i===1)yaw=bend*.52
       let tilt=p[i],roll=0
       if(i===6||i===7){
-        const twitch=Math.pow(Math.max(Math.sin(t*2.23+i*2.1),0),19)
+        const twitch=Math.pow(Math.max(Math.sin(t*2.23+i*2.1),0),19)*(feeding&&!wolf?1-settle:1)
         tilt+=twitch*.14
         roll=(i===7?1:-1)*(-.063+twitch*.105)
         if(hare)roll+=clamp(a.turn*.031,-.108,.108)*speed
@@ -529,6 +529,7 @@ export class Creature {
           tilt+=speed*(.032+.019*(i-8))*wave
           yaw+=speed*.058*Math.sin(t*4.1-delay)
         }
+        if(feeding&&!wolf){yaw*=1-settle;roll*=1-settle}
       }
       if(i>3&&i<8)tilt-=pitch*.27
       b[i].rotation.set(tilt,yaw,roll,'YXZ')
@@ -562,7 +563,7 @@ export class Creature {
       if(weight>0)this.followTrack(hunt,weight*smooth(.018,.21,curve))
       this.plant(flat,weight?a.legs:undefined,weight)
     }
-    const blink=1-.92*smooth(.976,.999,Math.cos(t*1.67))
+    const blink=feeding&&!wolf?1-.996*settle:1-.92*smooth(.976,.999,Math.cos(t*1.67))
     for(const e of this.eyes){
       if(!e.userData.height)e.userData.height=e.scale.y
       e.scale.y=e.userData.height*blink

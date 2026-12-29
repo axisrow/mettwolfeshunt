@@ -28,7 +28,11 @@ test('a canine paw compacts powder, raises a lip and remains anchored as the cam
   assert.ok(base<-.03&&base>-.044)
   assert.ok(depth.sample(.052,.026)>0)
   assert.equal(depth.sample(.3,.3),0)
+  const patch=()=>Array.from({length:25},(_,j)=>Array.from({length:25},
+    (_,i)=>depth.sample((i-12+.5)/96,(j-12+.5)/96)))
+  const before=patch()
   depth.update(trail,{x:2,z:-1})
+  assert.deepEqual(patch(),before)
   assert.equal(depth.sample(0,.021),base)
   assert.equal(depth.sample(-1,1),0)
   depth.update([],p)

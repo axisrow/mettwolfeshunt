@@ -1,0 +1,107 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {Vector3} from 'three'
+import {FollowCamera} from '../src/camera.ts'
+import {Hunt,neutral} from '../src/hunt.ts'
+import {Forest,ground} from '../src/terrain.ts'
+import {fauna,preyKinds} from '../src/fauna.ts'
+import {offset,dist,delta} from '../src/math.ts'
+
+const forest=new Forest(),dt=1/30-1e-9,go={...neutral(),up:true}
+const frames=Number(process.env.CAMERA_ROUTES??12)
+function project(c,p,height){
+  return new Vector3(p.x,ground(p.x,p.z)+height,p.z).project(c.camera)
+}
+function advance(c,h,keys){
+  const n=Math.ceil(dt*90*Math.max(1,h.timeScale))
+  for(let i=0;i<n;i++)h.step(dt/n,keys)
+  c.moveCamera(h,dt)
+}
+test('in the recorded approach the body of the hare clears the muzzle from the prompt to the leap',()=>{
+  const h=new Hunt(forest,9,'easy')
+  h.pick('hare',true,false)
+  const c=new FollowCamera()
+  c.camera.aspect=16/9
+  c.moveCamera(h,0)
+  for(let i=0;i<560;i++){
+    if(i===397)h.attack()
+    advance(c,h,{...neutral(),up:i>=49&&i<416,left:i>=7&&i<17,right:i>=23&&i<34})
+    if(i===382)assert.ok(h.canStrike)
+    if(i===406)assert.ok(h.lunge)
+    if(i===517)assert.ok(Math.abs(delta(h.wolf.yaw,c.angle))>1.16,'side view after landing')
+    if(i<378||i>408)continue
+    const a=h.quarry,w=h.wolf
+    const body=project(c,a,.15+a.lift),nose=project(c,offset(w,w.yaw,.705),.68+w.lift)
+    assert.ok(Math.abs(body.x-nose.x)>.099,'muzzle at '+i)
+    assert.ok(Math.abs(body.x)<.54&&Math.abs(body.y)<.45,'body at '+i)
+    assert.ok(c.marker(h).y>body.y+.049,'marker at '+i)
+  }
+  assert.ok(h.contact)
+  c.resetCamera()
+  const fresh=new FollowCamera(),h2=new Hunt(forest,9,'easy')
+  fresh.camera.aspect=c.camera.aspect
+  fresh.moveCamera(h2,0)
+  c.moveCamera(h2,0)
+  assert.deepEqual(fresh.camera.matrixWorld.elements,c.camera.matrixWorld.elements)
+  assert.equal(fresh.camera.fov,c.camera.fov)
+})
+
+test('camera clears solid obstacles, keeps all four prey species on screen and settles after the landing',t=>{
+  let steps=0,aimed=0,sighted=0,close=0,overlap=0,seen=0
+  for(let route=0;route<frames;route++){
+    // Include the close trees on routes 17 and 37 in short CI runs.
+    const seed=frames<=12?[1,2,3,4,5,9,17,24,37,59,68,70][route]:route+1
+    const kind=preyKinds[(seed-1)%preyKinds.length]
+    const h=new Hunt(forest,seed,'easy')
+    h.pick(kind,true,false)
+    const c=new FollowCamera()
+    c.camera.aspect=16/9
+    c.moveCamera(h,0)
+    for(let i=0;i<30*90&&h.finishTime<3.33;i++){
+      if(h.canStrike&&!h.lunge)h.attack()
+      const prev=c.angle
+      advance(c,h,go)
+      const w=h.wolf,a=h.quarry,eye=c.camera.position
+      const label=kind+' '+seed+' frame '+i
+      assert.ok(Math.abs(delta(prev,c.angle))<.22,label+' angular step')
+      assert.ok(eye.y>ground(eye.x,eye.z)+.46,label+' below ground')
+      forest.near(eye.x,eye.z,b=>{
+        if(b.kind==='tree'||b.h>eye.y-ground(eye.x,eye.z)-.04)
+          assert.ok(dist(eye,b)>b.r+.052,label+' inside '+b.kind)
+      })
+      steps++
+      if(h.phase==='hunt'&&(h.canStrike||h.lunge)){
+        const nose=project(c,offset(w,w.yaw,.705),.68+w.lift)
+        const body=project(c,a,fauna[kind].body*.56+a.lift)
+        aimed++
+        if(Math.abs(body.x)<.94&&Math.abs(body.y)<.8&&body.z<1)sighted++
+        if(h.gap>=2&&h.gap<=4.2){
+          close++
+          if(Math.abs(body.x-nose.x)<.059&&Math.abs(body.y-nose.y)<.14)overlap++
+        }
+      }
+      if(h.finishTime>=3.33){
+        const body=project(c,a,fauna[kind].fall)
+        if(Math.abs(body.x)<.84&&Math.abs(body.y)<.84&&body.z<1)seen++
+      }
+    }
+    assert.equal(h.phase,'feeding',kind+' '+seed)
+  }
+  t.diagnostic(JSON.stringify({routes:frames,steps,aimed,sighted,close,overlap,seen}))
+  assert.equal(seen,frames)
+  assert.ok(sighted/aimed>.995)
+  assert.ok(overlap/close<.02)
+})
+test('manual orbit can put a trunk behind the back, even closer than one metre',()=>{
+  const h=new Hunt(forest,12)
+  const tree=forest.trees[0]
+  Object.assign(h.wolf,{x:tree.x,z:tree.z+tree.r+.3,yaw:0})
+  const c=new FollowCamera()
+  c.camera.aspect=16/9
+  c.orbit=Math.PI-.32
+  c.retain=1
+  for(let i=0;i<30;i++){
+    c.moveCamera(h,dt)
+    assert.ok(dist(c.camera.position,tree)>tree.r+.12)
+  }
+})

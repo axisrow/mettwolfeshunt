@@ -13,7 +13,8 @@ assert.match(tag,/^[a-zA-Z0-9._-]+$/)
 assert.ok(width>=640&&Number.isInteger(width/16))
 const film=process.env.FILM==='1'
 const full=process.argv.slice(2)
-const requested=name=>film?false:!full.length||full.includes(name)
+const standard=['entry','profile','forest','signal','leap','contact']
+const requested=name=>!film&&(!full.length?standard:full).includes(name)
 mkdirSync(film?out:'work/visual',{recursive:true})
 const browser=await chromium.launch({
   executablePath:process.env.CHROMIUM || (existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),
@@ -66,8 +67,10 @@ try{
     el('#start').click()
     const c=el('#world'),gl=c.getContext('webgl2')
     const stats={calls:0,triangles:0}
-    let draw=true
-    for(const [name,index,num] of [['drawElements',1,-1],['drawArrays',2,-1],['drawElementsInstanced',1,4],['drawArraysInstanced',2,3],['clear',0,-1]]){
+    const samples=gl.getParameter(gl.SAMPLES)
+    let draw=false
+    for(const [name,index,num] of [['drawElements',1,-1],['drawArrays',2,-1],['drawElementsInstanced',1,4],['drawArraysInstanced',2,3],
+      ['clear',0,-1],['blitFramebuffer',0,-1]]){
       const fn=gl[name].bind(gl)
       gl[name]=(...a)=>{
         if(!draw)return
@@ -82,15 +85,15 @@ try{
     let pos=0
     window.advance=frame=>{
       stats.calls=stats.triangles=0
-      if(frame<=0)window.tick(-frame)
+      if(frame<=0){draw=true;window.tick(-frame)}
       for(;pos<frame;pos++){
         draw=pos+1===frame
         if(input[pos])key(...input[pos])
         if(pos===397)key('Space',false)
         window.tick(1000/30-.000001)
       }
-      draw=true
-      return {frame,pos,width:c.width,height:c.height,samples:gl.getParameter(gl.SAMPLES),
+      draw=false
+      return {frame,pos,width:c.width,height:c.height,samples,
         time:el('#time').innerText,hidden:el('#hud').hidden,gap:el('#distance').textContent,
         jump:el('#bite').hidden?'':el('#bite').innerText,...stats}
     }
@@ -122,12 +125,13 @@ try{
       assert.ok(await page.locator('#hud').isVisible())
     }
   }
+  await page.evaluate(()=>window.tick(0))
   if(film){
     const from=Number(process.env.START??0),end=Number(process.env.END??560)
     for(let i=from;i<end;i++)await capture(i,i+1)
   }else{
-    await page.evaluate(()=>window.tick(0))
-    for(const [key,i] of Object.entries({forest:207,signal:383,leap:407,contact:518})){
+    for(const [key,i] of Object.entries({turn:14,sprint:91,forest:207,creek:296,signal:383,leap:407,
+        catch:416,touch:422,fold:430,land:449,rest:470,contact:518})){
       if(requested(key))await capture(key,i)
     }
   }
