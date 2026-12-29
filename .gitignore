@@ -1,0 +1,7 @@
+node_modules/
+.cache/
+work/
+dist/
+test-results/
+*.blend1
+__pycache__/
