@@ -1,5 +1,5 @@
 import {type Signal,type Hunt,type Paw} from './hunt.ts'
-import {binary} from './assets.ts'
+import {download} from './files.ts'
 import {type Point, bearing,delta,dist,clamp} from './math.ts'
 
 // Onset in the snow recording, gain correction and duration. Trigger close
@@ -9,7 +9,7 @@ const footfalls=[
   [3.344,.23,.39],[4.272,1.15,.42],[5.21,.66,.47]
 ]
 
-/** One mix per page. Sound is entirely local and only starts after a user gesture. */
+/** One mix per page. Unlock the audio context in the input handler. */
 export class FieldAudio {
   ctx?:AudioContext
   master?:GainNode
@@ -27,16 +27,13 @@ export class FieldAudio {
     if(this.ctx?.state==='suspended')await this.ctx.resume().catch(()=>{})
     if(this.ctx||this.pending||!window.AudioContext)return
     this.pending=true
-    const ctx=this.ctx=new AudioContext()
+    let ctx:AudioContext
+    try{ctx=this.ctx=new AudioContext()}catch{this.pending=false;return}
     const master=this.master=ctx.createGain()
     const compressor=ctx.createDynamicsCompressor()
     compressor.threshold.value=-12
     master.connect(compressor).connect(ctx.destination)
     this.adjust()
-    await Promise.all(['forest','pant','foley','breath','raven'].map(async k=>{
-      try{this.bank[k]=await ctx.decodeAudioData(binary(k+'.mp3'))}catch{/* quiet fallback when a codec is unavailable */}
-    }))
-    this.pending=false
     function loop(b:AudioBuffer,volume:number,start:number,end:number){
       if(!b)return
       const node=ctx.createBufferSource(), gain=ctx.createGain()
@@ -49,8 +46,14 @@ export class FieldAudio {
       node.start(0,start)
       return gain
     }
-    this.wind=loop(this.bank.forest,.27,1.08,30.28)
-    this.pant=loop(this.bank.pant,0,1.68,5.51)
+    await Promise.all(['forest','pant','foley','breath','raven'].map(async k=>{
+      try{
+        const clip=this.bank[k]=await ctx.decodeAudioData(await download(k+'.mp3'))
+        if(k==='forest')this.wind=loop(clip,.27,1.08,30.28)
+        if(k==='pant')this.pant=loop(clip,0,1.68,5.51)
+      }catch{/* An unavailable sound must never block the hunt. */}
+    }))
+    this.pending=false
   }
   adjust(){
     if(!this.ctx)return

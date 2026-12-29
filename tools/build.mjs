@@ -1,24 +1,64 @@
 import {build} from 'esbuild'
+import {createHash} from 'node:crypto'
 import {readFileSync as file, writeFileSync, readdirSync, mkdirSync} from 'node:fs'
+import {extname} from 'node:path'
 
-const res = await build({entryPoints:['src/main.ts'],format:'iife',bundle:true,target:'es2022',write:false,minify:true,legalComments:'inline'})
-const assets = Object.fromEntries(readdirSync('assets').sort().map(f=> [f,file('assets/'+f).toString('base64')]))
-const fonts = []
+const bundle=(entry,format,web)=>build({
+  entryPoints:[entry],format,bundle:true,target:'es2022',write:false,
+  minify:true,legalComments:'inline',define:{__WEB__:String(web)},metafile:true
+})
+const [offline,menu,engine]=await Promise.all([
+  bundle('src/main.ts','iife',false),
+  bundle('src/main.ts','iife',true),
+  bundle('src/engine.ts','esm',true)
+])
+if(Object.keys(menu.metafile.inputs).some(path=>path.includes('/three/')||path==='src/engine.ts')){
+  throw new Error('The menu must not import the 3D engine')
+}
+
+const webRoot='dist/web'
+mkdirSync(webRoot+'/assets',{recursive:true})
+const assets=readdirSync('assets').sort().filter(key=>key!=='cover.webp')
+const licenses=['three','@fontsource-variable/manrope','@fontsource/oswald'].map(m=>file('node_modules/'+m+'/LICENSE','utf8')).join('\n')+'\n'+file('art/reference/BADJA-LICENSE.txt','utf8')
+const fonts=[]
 for(const [family,dir,face,weight] of [
   ['Hunt','@fontsource/oswald','oswald-SUBSET-700-normal','700'],
   ['Text','@fontsource-variable/manrope','manrope-SUBSET-wght-normal','300 800']
-]) for(const subset of ['cyrillic','latin']){
-  const name=face.replace('SUBSET',subset)
-  const data=file('node_modules/'+dir+'/files/'+name+'.woff2').toString('base64')
-  fonts.push(`@font-face{font-family:${family};src:url(data:font/woff2;base64,${data}) format("woff2");font-weight:${weight};font-display:swap;${subset==='cyrillic'?'unicode-range:U+0400-045F,U+0490-0491,U+2116;':''}}`)
+])for(const subset of ['cyrillic','latin']){
+  const name=face.replace('SUBSET',subset)+'.woff2'
+  fonts.push({family,weight,subset,name,data:file('node_modules/'+dir+'/files/'+name)})
 }
-const licenses=['three','@fontsource-variable/manrope','@fontsource/oswald'].map(m=>file('node_modules/'+m+'/LICENSE','utf8')).join('\n')+'\n'+file('art/reference/BADJA-LICENSE.txt','utf8')
-const head = `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Matt Wolfe's AI Animal Channel</title><link rel="icon" href="data:,"><style>${fonts.join('')}${file('src/style.css','utf8')}</style></head>`
-const cover = 'data:image/webp;base64,'+assets['cover.webp']
-delete assets['cover.webp']
-const menu=file('src/menu.html','utf8').replace('COVER_ART',cover)
-  .replace(/PORTRAIT_(hare|roe|boar|fox)/g,(_,kind)=>'data:image/webp;base64,'+file('art/portraits/'+kind+'.webp').toString('base64'))
-const html=head+'<body>'+menu+'<script>window.data='+JSON.stringify(assets)+';\n'+res.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script><!--\n'+licenses.replaceAll('--','- -')+'--></body></html>'
-mkdirSync('dist',{recursive:true})
-writeFileSync('dist/index.html',html)
-console.log('Самостоятельная сборка dist/index.html', (Buffer.byteLength(html)/1048576).toFixed(2), 'MiB')
+function asset(name,data){
+  const hash=createHash('sha256').update(data).digest('hex').slice(0,16)
+  const ext=extname(name)
+  const url='./assets/'+name.slice(0,-ext.length)+'-'+hash+ext
+  writeFileSync(webRoot+'/'+url,data)
+  return url
+}
+function page(web){
+  const url=(name,mime,data)=>web?asset(name,data):'data:'+mime+';base64,'+data.toString('base64')
+  const rules=fonts.map(({family,weight,subset,name,data})=>
+    `@font-face{font-family:${family};src:url(${url(name,'font/woff2',data)}) format("woff2");font-weight:${weight};font-display:swap;${subset==='cyrillic'?'unicode-range:U+0400-045F,U+0490-0491,U+2116;':''}}`)
+  const head = `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Matt Wolfe's AI Animal Channel</title><link rel="icon" href="data:,"><style>${rules.join('')}${file('src/style.css','utf8')}</style></head>`
+  const cover=url('cover.webp','image/webp',file('assets/cover.webp'))
+  const markup=file('src/menu.html','utf8').replace('COVER_ART',cover)
+    .replace(/PORTRAIT_(hare|roe|boar|fox)/g,(_,kind)=>url(kind+'-portrait.webp','image/webp',file('art/portraits/'+kind+'.webp')))
+  const payload={}
+  if(web){
+    const code=engine.outputFiles[0].contents
+    payload.engine={url:asset('engine.js',code),bytes:code.length}
+  }
+  for(const key of assets){
+    const data=file('assets/'+key)
+    const name=key.replace(/\.(skin|motion)$/,'.$1.bin')
+    payload[key]=web?{url:asset(name,data),bytes:data.length}:data.toString('base64')
+  }
+  const script=(web?menu:offline).outputFiles[0].text.replace(/<\/script/gi,'<\\/script')
+  const html=head+'<body>'+markup+'<script>window.'+(web?'gameFiles':'data')+'='+JSON.stringify(payload)+';\n'+script+'</script><!--\n'+licenses.replaceAll('--','- -')+'--></body></html>'
+  const name=(web?webRoot:'dist')+'/index.html'
+  writeFileSync(name,html)
+  if(web&&Buffer.byteLength(html)>80000)throw new Error('Menu exceeded 80 kB')
+  console.log(name,Buffer.byteLength(html),'bytes')
+}
+page(false)
+page(true)

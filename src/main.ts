@@ -1,8 +1,6 @@
 import {type Quality} from './landscape.ts'
-import {Hunt, neutral} from './hunt.ts'
-import {View} from './view.ts'
-import {prepareMaps} from './assets.ts'
-import {Forest} from './terrain.ts'
+import type {Hunt,View,Forest} from './engine.ts'
+import {prepareGame,prefetch} from './loading.ts'
 import {FieldAudio} from './audio.ts'
 import {random,clamp,tau,bearing,delta} from './math.ts'
 import {levelNames,preyKinds,fauna,type Difficulty,type PreyKind} from './fauna.ts'
@@ -26,6 +24,7 @@ let difficulty:Difficulty='easy'
 let preference:PreyKind|'auto'='auto'
 const keys=new Set<string>()
 let view:View|null=null,forest:Forest,round:Hunt|null=null
+let engine:typeof import('./engine.ts')
 const defaultQuality:Quality=(navigator.hardwareConcurrency||8)<=4?'medium':'high'
 let quality:Quality=defaultQuality,chosenQuality=false,popup='',previous='',loading=false,clockMs=0
 let dragging=false,lastX=0,lastY=0
@@ -103,8 +102,10 @@ function ui(){
   cover.hidden=game&&!loading
   el('#edge').hidden=!game||loading
   el('#loading').hidden=!loading
-  el('#legend').hidden=loading
-  el<HTMLButtonElement>('#start').disabled=loading
+  el('#launch').toggleAttribute('data-loading',loading)
+  el('#levels').inert=loading
+  button('start').disabled=loading
+  el<HTMLButtonElement>('#launch .targetChoice').disabled=loading
   el('#toolbar').hidden=!!popup||loading||round?.phase==='feeding'
   button('pause').hidden=!playing
   button('settings').hidden=!!playing
@@ -150,10 +151,15 @@ function gameOver(){
   sound.update(null)
   panel('result')
 }
-function fail(err:unknown){
+function fail(err:unknown,network=false){
   loading=false
-  console.error(err)
-  el('#errorText').textContent=contextLost?'Браузер потерял графический контекст. Перезапустите игру.':'Проверьте поддержку WebGL 2 и аппаратное ускорение в браузере. Попробуйте обновить страницу.'
+  if(network)console.warn(err)
+  else console.error(err)
+  button('retry').hidden=el('#error [data-action=menu]').hidden=!network
+  button('reload').hidden=network
+  el('#errorTitle').textContent=network?'Загрузка прервалась':'Не удалось запустить игру'
+  el('#errorText').textContent=network?'Не удалось загрузить часть файлов. Проверьте соединение и повторите попытку.':
+    contextLost?'Браузер потерял графический контекст. Перезапустите игру.':'Проверьте поддержку WebGL 2 и аппаратное ускорение в браузере. Попробуйте обновить страницу.'
   panel('error')
 }
 function guidance(h:Hunt,ready:boolean){
@@ -227,20 +233,36 @@ function redraw(){
     refreshHud()
   }
 }
+const stage=el('#stage'),progress=el<HTMLProgressElement>('#progress'),percent=el('#percent')
+function showProgress(value:number){
+  if(value===progress.value&&percent.textContent)return
+  progress.value=value
+  percent.textContent=value<100?value+' %':''
+  const label=value<100?'Загружаем игру…':'Готовим текстуры…'
+  if(stage.textContent!==label)stage.textContent=label
+}
+const paint=()=>new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))
 async function start(){
   if(loading||contextLost)return
   unfocused=false
   loading=true
   keys.clear()
   popup=''
+  if(view)stage.textContent='Готовим охоту…'
   ui()
   sound.reset()
-  void sound.activate()
   try{
     const seed=1+Math.floor(Math.random()*0x3fffffff)+played++
-    await new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))
+    void sound.activate().catch(()=>{})
     if(!view){
-      await prepareMaps()
+      try{
+        engine=await prepareGame(showProgress)
+      }catch(err){
+        fail(err,!!window.gameFiles)
+        return
+      }
+      stage.textContent='Готовим лес и зверей…'
+      await paint()
       // A software-only WebGL context is common on VMs without a GPU.
       // Keep high detail on the target gaming PC and respect manual choices.
       if(!chosenQuality){
@@ -251,10 +273,13 @@ async function start(){
         }
         probe?.getExtension('WEBGL_lose_context')?.loseContext()
       }
-      forest=new Forest()
-      view=new View(screen,forest,quality)
-    }
-    const h=new Hunt(forest,seed,difficulty)
+      forest=new engine.Forest()
+      view=new engine.View(screen,forest,quality)
+      stage.textContent='Готовим первый кадр…'
+      await paint()
+    }else await paint()
+    if(contextLost)return
+    const h=new engine.Hunt(forest,seed,difficulty)
     if(preference!=='auto')h.pick(preference,true,false)
     el('#modeLabel').textContent=levelNames[difficulty]+' режим'
     round=h
@@ -267,6 +292,7 @@ async function start(){
     redraw()
     // Shader compilation and texture upload belong to loading time.
     await new Promise<void>(r=>requestAnimationFrame(()=>r()))
+    if(contextLost)return
     loading=false
     clockMs=performance.now()
     firstFrame=true
@@ -298,7 +324,7 @@ function back(){
 async function perform(action:string){
   if(loading)return
   switch(action){
-    case 'start':case 'restart':await start();break
+    case 'start':case 'retry':case 'restart':await start();break
     case 'pause':pause();break
     case 'resume':resume();break
     case 'menu':menu();break
@@ -445,7 +471,7 @@ function frame(now:number){
     return
   }
   const h=round
-  const k=neutral()
+  const k=engine.neutral()
   k.up=keys.has('ArrowUp')||keys.has('KeyW')
   k.down=keys.has('ArrowDown')||keys.has('KeyS')
   k.left=keys.has('ArrowLeft')||keys.has('KeyA')
@@ -464,3 +490,4 @@ function frame(now:number){
 }
 ui()
 requestAnimationFrame(frame)
+prefetch()

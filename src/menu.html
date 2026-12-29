@@ -26,7 +26,7 @@
 </svg>
 <canvas id="world" aria-label="Зимняя тайга. Управляйте волком стрелками."></canvas>
 <div id="edge" hidden></div>
-<div id="cover">
+<div id="cover" hidden>
   <img src="COVER_ART" alt="" fetchpriority="high" id="photo">
   <div id="wash"></div>
   <canvas id="flakes" aria-hidden="true"></canvas>
@@ -44,6 +44,12 @@
     <div id="launch">
       <button class="primary" data-action="start" id="start"><svg><use href="#play"/></svg><span>Начать охоту</span></button>
       <button class="targetChoice" data-action="guide" title="Выбрать добычу"><span id="targetName">Любая цель</span><svg><use href="#chevron"/></svg></button>
+      <div id="loading" hidden>
+        <span class="wheel" aria-hidden="true"></span>
+        <span id="stage" role="status"></span>
+        <strong id="percent" aria-hidden="true"></strong>
+        <progress id="progress" max="100" value="0" aria-label="Загрузка файлов игры"></progress>
+      </div>
     </div>
   </main>
   <div id="legend" aria-label="Управление">
@@ -53,7 +59,6 @@
     <div><kbd>Пробел</kbd>Прыжок</div>
     <div><kbd>Tab</kbd>Смена цели</div>
   </div>
-  <div id="loading" hidden><span class="wheel"></span>Загрузка леса…</div>
 </div>
 <section id="hud" hidden aria-label="Охота">
   <button id="objective" data-action="guide" title="Выбрать добычу"><svg><use href="#paw"/></svg><span><small id="modeLabel">Лёгкий режим</small><span id="job">Найдите зайца</span></span><kbd>Tab</kbd></button>
@@ -66,7 +71,7 @@
   <div id="hint" hidden></div>
   <div id="bite" hidden><kbd>Пробел</kbd><strong>Прыгайте!</strong></div>
 </section>
-<nav id="toolbar" aria-label="Быстрые настройки">
+<nav id="toolbar" aria-label="Быстрые настройки" hidden>
   <button class="round" data-action="sound" title="Отключить звук" aria-label="Отключить звук"><svg><use href="#sound"/></svg></button>
   <button class="round" data-action="settings" title="Настройки" aria-label="Настройки"><svg><use href="#gear"/></svg></button>
   <button class="round" data-action="fullscreen" title="На весь экран" aria-label="На весь экран"><svg><use href="#expand"/></svg></button>
@@ -132,7 +137,9 @@
   </section>
   <section id="error" class="panel center" role="alertdialog" aria-modal="true" aria-labelledby="errorTitle" hidden>
     <h2 id="errorTitle">Не удалось запустить игру</h2><p id="errorText"></p>
+    <button data-action="retry" class="primary" hidden>Повторить</button>
     <button data-action="reload" class="primary">Перезагрузить</button>
+    <button data-action="menu" class="secondary" hidden>Главное меню</button>
   </section>
 </div>
 <noscript>Для запуска игры включите JavaScript в браузере.</noscript>

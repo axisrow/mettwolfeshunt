@@ -31,12 +31,15 @@ async function snap(key){
   await p.screenshot({path:out+'/'+prefix+key+'.jpg',quality:94,timeout:60000})
 }
 async function loadRound(){
-  for(let i=0;i<2;i++)await tick(17)
-  await p.waitForFunction(()=>window.waitingForDraw()||!document.querySelector('#error').hidden,undefined,{polling:100,timeout:60000})
-  if(await check('#error'))throw new Error('WebGL initialization failed. '+errors.join('\n'))
-  await tick(16)
-  await tick(16)
+  // Texture decoding and painting each preparation stage may take different
+  // numbers of frames. Step only requested paints, without advancing gameplay.
+  for(let i=0;i<12&&!await check('#hud');i++){
+    await p.waitForFunction(()=>window.waitingForDraw()||!document.querySelector('#error').hidden,undefined,{polling:100,timeout:60000})
+    if(await check('#error'))throw new Error('WebGL initialization failed. '+errors.join('\n'))
+    await tick(17)
+  }
   assert.ok(await check('#hud'))
+  await tick(16)
   assert.equal(await content('#time'),'03:00')
 }
 // Simulate a player looking at the target periodically. There is no hook into

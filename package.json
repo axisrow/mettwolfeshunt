@@ -11,6 +11,7 @@
     "preview": "node tools/preview.mjs",
     "check": "node checks/browser.mjs",
     "check:menu": "node checks/menu.mjs",
+    "check:web": "node checks/web.mjs",
     "check:motion": "node checks/studio.mjs",
     "studio": "node tools/studio.mjs",
     "poses": "node tools/poses.mjs"
