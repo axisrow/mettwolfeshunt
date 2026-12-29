@@ -80,7 +80,7 @@ hareTail=[(1250,605,685,36),(1337,604,698,54),(1397,600,678,43),(1437,630,659,16
 hareEar=[(18,355,369,8,105),(57,319,373,26,102),(115,290,368,38,96),(196,273,350,34,85),
  (266,270,331,28,71),(324,267,327,25,66)]
 
-def animal(hare):
+def animal(hare,light=False):
     name = 'hare' if hare else 'wolf'
     print('Lofting',name,flush=True)
     body,fore,hind,tail,ear = (hareBody,hareFore,hareHind,hareTail,hareEar) if hare else (wolfBody,wolfFore,wolfHind,wolfTail,wolfEar)
@@ -110,7 +110,7 @@ def animal(hare):
     d=np.maximum(d,Y-1000)
     v,f,_,_=marching_cubes(d,0,spacing=(step,)*3,allow_degenerate=False)
     v+=np.array([-20,-20,-268])
-    v,f = fs.simplify(v.astype('d'),f.astype('i'),target_count=15600 if hare else 36200,agg=5)
+    v,f = fs.simplify(v.astype('d'),f.astype('i'),target_count=(1830 if hare else 5250) if light else (15600 if hare else 36200),agg=8 if light else 5)
     print('Reduced triangles',f.shape,flush=True)
     # Skin weights follow anatomy rather than nearest bone position.
     x,y,z = v.T
@@ -214,8 +214,10 @@ def animal(hare):
         else:
             joints.extend([(0,1117,383,sgn*88),(j,1108,589,sgn*105),(j+1,1312,788,sgn*93),(j+2,1295,959,sgn*pawH)])
     joints=np.asarray([[p,z*scale,(1000-y)*scale,(x-ox)*scale] for p,x,y,z in joints])
-    np.savez(out/(name+'.npz'),v=verts.astype('f'),f=f.astype('i'),uv=uv,weights=w,bones=idx,joints=joints)
+    np.savez(out/(name+('-low' if light else '')+'.npz'),v=verts.astype('f'),f=f.astype('i'),uv=uv,weights=w,bones=idx,joints=joints)
 
 if __name__=='__main__':
     animal(False)
     animal(True)
+    animal(False,True)
+    animal(True,True)

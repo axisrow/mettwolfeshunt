@@ -1,0 +1,284 @@
+import {type Point, dist, bearing, smooth, delta, clamp, random, offset, mix, damp, tau} from './math.ts'
+import {Forest, start, edge} from './terrain.ts'
+export const limit=180
+export const strideTime=.39
+export type RunState='hunt'|'feeding'|'won'|'lost'
+export type Control = {up:boolean,down:boolean,left:boolean,right:boolean,sprint:boolean}
+export const neutral=()=>({up:false,down:false,left:false,right:false,sprint:false})
+export type Paw = Point & {yaw:number,time:number,kind:'wolf'|'hare',foot:number}
+export type Signal='sniff'|'lunge'|'rustle'|'catch'|'miss'|'gasp'|'startle'
+export type Body = Point & {yaw:number,speed:number,cycle:number,lift:number,turn:number}
+const body=(p:Point,yaw:number):Body=>({...p,yaw,speed:0,cycle:0,lift:0,turn:0})
+const gaitOffset=[0,.5,.5,0]
+const gallopOffset=[.42,.54,0,.12]
+const hareOffset=[.53,.61,0,.03]
+
+export function stepPhase(phase:number,i:number,hare:boolean,gallop:number){
+  const shift=hare ? hareOffset[i] : mix(gaitOffset[i],gallopOffset[i],gallop)
+  return (phase+3-shift)%1
+}
+export function reach(hare:boolean,run:number) {
+  return hare?.165:mix(.237,.405,run)
+}
+export function stance(hare:boolean,run:number){
+  return hare?.23:mix(.38,.206,run)
+}
+
+export class Hunt {
+  phase:RunState='hunt'
+  elapsed=0
+  finishTime=0
+  wolf=body(start,0)
+  hare:Body
+  stamina=1
+  exhausted=false
+  sprinting=false
+  sniff=0
+  scentDelay=0
+  lunge=0
+  cooldown=0
+  missed=0
+  rushes=0
+  sensedAt:Point
+  reverse=0
+  braking=false
+  running=false
+  alert=0
+  escape=0
+  targetAngle=0
+  thinking=0
+  jitter=1
+  fright=0
+  gallop=0
+  totalDistance=0
+  trail:Paw[]=[]
+  rnd:()=>number
+  forest:Forest
+  signal:(s:Signal)=>void=()=>{}
+  landed:(p:Paw)=>void=()=>{}
+  nextHint='Чутьё поможет найти след'
+  hintFor=0
+  constructor(forest:Forest,seed:number){
+    this.forest=forest
+    this.rnd=random(seed)
+    // Place a trail on a traversable route that begins in the opening view.
+    let route:Point[]=[]
+    for(let i=0;i<36;i++){
+      const len=44+this.rnd()*27
+      const dir=this.rnd()<.5?1:-1
+      const bend=4+this.rnd()*15
+      route=[]
+      for(let j=0;j<=Math.round(len);j++){
+        const t=j/len
+        const z=start.z-2-j
+        let x=dir*(bend*t*t+Math.sin(j*.222)*Math.min(t*6,2.4)) + .61*Math.sin(j*.32)
+        if(this.forest.blocked(x,z,.49)){
+          const prev=route[route.length-1]?.x??x
+          for(let s=.38;s<4;s+=.34){
+            const r=prev>x?1:-1
+            if(!this.forest.blocked(x+s*r,z,.49)){ x+=s*r; break }
+            if(!this.forest.blocked(x-s*r,z,.49)){ x-=s*r; break }
+          }
+        }
+        route.push({x,z})
+      }
+      if(!forest.blocked(route.at(-1)!.x,route.at(-1)!.z,2.3) && route.every((p,i)=>!i|| (dist(p,route[i-1])<2.1 && forest.clear(route[i-1],p,.20))))break
+    }
+    const last=route[route.length-1]
+    forest.resolve(last,.35)
+    this.hare=body(last,this.rnd()*tau)
+    this.sensedAt=last
+    for(let i=0;i<route.length-1;i++){
+      const p=route[i],y=bearing(p,route[i+1])
+      for(let foot=0;foot<4;foot++){
+        const q=offset(p,y,foot>1?.21:(foot?.032:-.068), (foot%2===0?-1:1)*(foot>1?.084:.046))
+        this.trail.push({...q,yaw:y,kind:'hare',foot,time:(i-route.length)*.64})
+      }
+    }
+  }
+  get gap(){return dist(this.hare,this.wolf)}
+  get available(){return this.lunge<=0 && this.cooldown<=0}
+  get canStrike(){
+    const a=delta(this.wolf.yaw,bearing(this.wolf,this.hare))
+    return this.gap<(this.running?3.4:4.15) && Math.abs(a)<.52 && this.available && this.forest.clear(this.wolf,this.hare)
+  }
+  get timeLeft(){return Math.max(0,limit-this.elapsed)}
+  hint(s:string,t=2){this.nextHint=s;this.hintFor=t}
+  smell(){
+    if(this.phase!=='hunt'||this.scentDelay>0||this.lunge>0)return
+    this.scentDelay=5
+    this.sniff=3.8
+    this.sensedAt={x:this.hare.x,z:this.hare.z}
+    this.signal('sniff')
+  }
+  attack(){
+    if(this.phase!=='hunt'||!this.available)return
+    const a=delta(this.wolf.yaw,bearing(this.wolf,this.hare))
+    if(this.gap<4.4 && Math.abs(a)<.45 && this.forest.clear(this.wolf,this.hare)){
+      this.wolf.yaw+=clamp(a,-.2,.2)
+    }
+    this.reverse=0
+    this.lunge=strideTime
+    this.sniff=0
+    this.missed=0
+    this.rushes++
+    this.signal('lunge')
+  }
+  step(dt:number,keys:Control){
+    if(this.phase==='feeding'){
+      this.finishTime+=dt
+      if(this.finishTime>=5.2)this.phase='won'
+      return
+    }
+    if(this.phase!=='hunt')return
+    const active=Math.min(dt,this.timeLeft)
+    this.elapsed+=active
+    this.hintFor-=active
+    this.sniff=Math.max(0,this.sniff-active)
+    this.scentDelay=Math.max(0,this.scentDelay-active)
+    this.cooldown=Math.max(0,this.cooldown-active)
+    this.missed=Math.max(0,this.missed-active)
+    this.control(active,keys)
+    this.flee(active)
+    if(this.lunge>0){
+      this.lunge=Math.max(0,this.lunge-active)
+      const t=1-this.lunge/strideTime
+      const nose=offset(this.wolf,this.wolf.yaw,.79)
+      const d=dist(nose,this.hare)
+      const a=delta(this.wolf.yaw,bearing(this.wolf,this.hare))
+      // Only a forward contact, during the motion of the jaw, wins.
+      if(t>=.13 && t<=.99 && d<.65 && Math.abs(a)<1.02 && this.forest.clear(this.wolf,this.hare)){
+        this.phase='feeding'
+        this.hare.speed=0
+        this.wolf.speed=0
+        this.wolf.lift=0
+        this.hare.lift=0
+        this.lunge=0
+        this.signal('catch')
+        return
+      }
+      if(!this.lunge){
+        this.cooldown=.74
+        this.missed=.27
+        this.signal('miss')
+        this.wolf.speed*=.46
+        if(this.rushes===1)this.hint('Промах. Подберитесь ближе и бросайтесь в момент поворота',2.45)
+      }
+    }
+    if(this.elapsed>=limit-1e-8){this.elapsed=limit;this.phase='lost'}
+  }
+  control(dt:number,k:Control){
+    const w=this.wolf
+    const turn=Number(k.right)-Number(k.left)
+    if(!k.down)this.braking=false
+    if(k.down&&!this.braking && !this.lunge){
+      this.braking=true
+      if(w.speed<.88)this.reverse=Math.PI
+    }
+    if(turn)this.reverse=0
+    const steering=this.lunge?0:turn*mix(2.84,1.52,smooth(1,11,w.speed))
+    w.turn=damp(w.turn,steering,13.5,dt)
+    w.yaw+=w.turn*dt
+    if(this.reverse>0){
+      const theta=Math.min(this.reverse,dt*4.9)
+      w.yaw+=theta
+      this.reverse-=theta
+    }
+    if(this.exhausted && this.stamina>=.37)this.exhausted=false
+    this.sprinting=k.up&&!k.down&&k.sprint&&!this.exhausted&&!this.lunge&&!this.missed
+    if(this.sprinting){
+      this.stamina=Math.max(0,this.stamina-dt/8.5)
+      if(!this.stamina){this.exhausted=true;this.signal('gasp')}
+    }else if(!this.lunge){
+      this.stamina=Math.min(1,this.stamina+dt*(w.speed<1?.22:.133))
+    }
+    let speed=k.up&&!k.down ? (this.sprinting?11.8:4.25) : 0
+    if(this.sniff>3.1)speed=Math.min(speed,2.2)
+    if(this.missed)speed*=.32
+    w.speed=damp(w.speed,speed,speed===0?10:4.9,dt)
+    if(this.lunge)w.speed=11.4+3.46*Math.sin(this.lunge/strideTime*Math.PI)
+    const p=offset(w,w.yaw,w.speed*dt)
+    this.forest.resolve(p,.24)
+    const displacement=dist(p,w)
+    this.totalDistance+=displacement
+    w.x=p.x;w.z=p.z
+    w.lift=this.forest.vault(w,.95)
+    this.gallop=damp(this.gallop,smooth(4.3,8.2,w.speed),9,dt)
+    this.feet(w,false,displacement)
+  }
+  chooseDirection(){
+    // Steer between trees and cut across the pursuit path. Prefer cover,
+    // free sightlines for the next bounds and turning back from steep banks.
+    const h=this.hare
+    const away=bearing(this.wolf,h)
+    const angle=away+this.jitter*(.32+this.rnd()*.95)
+    let best=-Infinity
+    for(let i=0;i<22;i++){
+      const theta=angle+(i===0?0:Math.ceil(i*.5)*(i%2?1:-1)*.289)
+      let score=1.4*Math.cos(theta-away)+1.55*Math.cos(angle-theta)
+      if(this.escape>.1)score+=.54*Math.cos(theta-h.yaw)
+      for(const d of [1,2.2,3.8,5.7,8,11]){
+        const test=offset(h,theta,d)
+        if(this.forest.blocked(test.x,test.z,.46)){score-=6.9/d;break}
+        score-=Math.max(0,Math.max(Math.abs(test.x),Math.abs(test.z))-edge+10)*.19
+      }
+      if(score>best){best=score;this.targetAngle=theta}
+    }
+    if(this.rnd()<.85)this.jitter*=-1
+    this.thinking=.68+this.rnd()*1.04
+  }
+  flee(dt:number){
+    const h=this.hare,w=this.wolf,d=this.gap
+    const noise=7.8+smooth(0,11,w.speed)*7.2
+    if(!this.running){
+      this.alert=d<noise+10?Math.min(1,this.alert+dt*2):0
+      if(this.alert)h.yaw+=clamp(delta(h.yaw,bearing(h,w)),-dt*2.7,dt*2.7)
+      if(d<noise && (d<6.8||this.forest.clear(w,h))){
+        this.running=true
+        this.escape=0
+        this.fright=0
+        this.thinking=0
+        this.signal('startle')
+      }else return
+    }
+    this.escape+=dt
+    this.fright+=dt
+    this.thinking-=dt
+    const next=offset(h,h.yaw,1.6)
+    if(this.thinking<=0 || (this.thinking<.8&&this.forest.blocked(next.x,next.z,.28)))this.chooseDirection()
+    const turn=clamp(delta(h.yaw,this.targetAngle),-7*dt,7*dt)
+    h.yaw+=turn
+    h.turn=damp(h.turn,turn/dt,12,dt)
+    const speed=(9.95-smooth(1,9,this.escape)*2.1-Math.abs(turn)*16)*(1-smooth(23,36,d)*.82)
+    h.speed=damp(h.speed,speed,9,dt)
+    const p=offset(h,h.yaw,h.speed*dt)
+    this.forest.resolve(p,.16)
+    const n=dist(h,p)
+    if(n<h.speed*dt*.31)this.thinking=0
+    h.x=p.x;h.z=p.z
+    h.lift=this.forest.vault(h,.49)
+    this.feet(h,true,n)
+    if(d>33&&this.escape>3.4){
+      this.running=false
+      this.alert=0
+      h.speed=0
+    }
+  }
+  feet(a:Body,hare:boolean,n:number){
+    const last=a.cycle
+    const run=hare?1:this.gallop
+    a.cycle+=n/(reach(hare,run)*2/stance(hare,run))
+    if(n<.001 || (!hare && (this.lunge||a.lift>.12)))return
+    for(let i=0;i<4;i++){
+      const prev=stepPhase(last,i,hare,run)
+      const f=stepPhase(a.cycle,i,hare,run)
+      if(prev<=f)continue
+      const right=(i%2?1:-1)*(hare?.069:.095)
+      const along=(i<2?1:-1)*(hare?.135:.36)+reach(hare,run)
+      const p:Paw={...offset(a,a.yaw,along,right),yaw:a.yaw,time:this.elapsed,kind:hare?'hare':'wolf',foot:i}
+      this.trail.push(p)
+      if(this.trail.length>1300)this.trail.splice(0,100)
+      this.landed(p)
+    }
+  }
+}

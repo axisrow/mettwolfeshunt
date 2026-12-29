@@ -1,0 +1,256 @@
+import * as T from 'three'
+import {type Hunt,type Paw} from './hunt.ts'
+import {type Point, dist, clamp, random, tau, smooth, offset, delta, bearing} from './math.ts'
+import {ground,ice} from './terrain.ts'
+import {type Creature} from './animal.ts'
+
+function stamp(kind:'wolf'|'fore'|'hind'|'contact'|'halo'|'steam'){
+  const c=document.createElement('canvas')
+  c.width=c.height=128
+  const g=c.getContext('2d')!
+  const rng=random(9145)
+  function ellipse(x:number,y:number,a:number,b:number,r:number,color:string){
+    g.beginPath()
+    g.ellipse(x,y,a,b,r,0,tau)
+    g.fillStyle=color
+    g.fill()
+  }
+  function grad(x:number,y:number,r:number,color:string){
+    const glow=g.createRadialGradient(x,y,0,x,y,r)
+    glow.addColorStop(0,color)
+    glow.addColorStop(1,'rgba(255,255,255,0)')
+    g.fillStyle=glow
+    g.fillRect(x-r,y-r,2*r,2*r)
+  }
+  function toe(x:number,y:number,w:number,h:number,r:number){
+    ellipse(x,y+3,w+5,h+5,r,'rgba(255,255,255,.52)')
+    ellipse(x,y,w+2,h+2,r,'rgba(96,123,150,.62)')
+    ellipse(x,y-2,w,h-1,r,'rgba(43,65,84,.82)')
+    ellipse(x,y-6,w*.91,h*.66,r,'#506782')
+  }
+  if(kind==='steam'){
+    grad(64,64,61,'#ffffffaa')
+    for(let i=0;i<42;i++){
+      const a=rng()*tau,d=rng()*42
+      grad(64+Math.sin(a)*d,64+Math.cos(a)*d,rng()*21+2,'#ffffff39')
+    }
+  }else if(kind==='contact'||kind==='halo')grad(64,64,63,'#fff')
+  else if(kind==='wolf'){
+    toe(64,85,28,21,0)
+    for(const s of [-1,1]){
+      toe(64+s*13,36,10,16,s*.12)
+      toe(64+s*33,56,9,15,s*.32)
+      ellipse(64+s*13,16,2,6,s*.23,'#33485caa')
+    }
+  }else{
+    const hind=kind==='hind'
+    toe(64,67,32,hind?48:36,0)
+    for(let i=0;i<3;i++)toe(44+20*i,(i===1?20:26)+(hind?0:8),9,10,0)
+  }
+  return new T.CanvasTexture(c)
+}
+const locator=new T.Object3D()
+class Decal {
+  batch:T.InstancedMesh<T.PlaneGeometry,T.MeshBasicMaterial>
+  constructor(scene:T.Scene,key:Parameters<typeof stamp>[0],max:number,opacity:number,tint:number,additive=false){
+    const geometry=new T.PlaneGeometry(1,1)
+    geometry.rotateX(-Math.PI/2)
+    const mat=new T.MeshBasicMaterial({map:stamp(key),color:tint,transparent:true,opacity,depthWrite:false,
+      polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
+      blending:additive?T.AdditiveBlending:T.NormalBlending})
+    this.batch=new T.InstancedMesh(geometry,mat,max)
+    this.batch.count=0
+    this.batch.frustumCulled=false
+    this.batch.renderOrder=additive?7:4
+    scene.add(this.batch)
+  }
+  push(p:Point,yaw:number,width:number,length:number,color:number,h=.014){
+    const b=this.batch
+    if(b.count>=b.instanceMatrix.count)return
+    const {x,z}=p
+    const y=ground(x,z)
+    const right=offset(p,yaw,0,.1)
+    const front=offset(p,yaw,.1)
+    const dx=Math.atan2(ground(right.x,right.z)-y,.1)
+    const df=Math.atan2(ground(front.x,front.z)-y,.1)
+    locator.position.set(x,y+h,z)
+    locator.scale.set(width,1,length)
+    locator.rotation.set(df,-yaw,dx,'YXZ')
+    locator.updateMatrix()
+    b.setMatrixAt(b.count,locator.matrix)
+    b.setColorAt(b.count,new T.Color(color,color,color))
+    b.count++
+  }
+  end(){
+    this.batch.visible=this.batch.count>0
+    this.batch.instanceMatrix.needsUpdate=true
+    if(this.batch.instanceColor)this.batch.instanceColor.needsUpdate=true
+  }
+}
+class Tracks {
+  wolf:Decal
+  fore:Decal
+  hind:Decal
+  contact:Decal
+  glow:Decal
+  all:Decal[]
+  constructor(scene:T.Scene){
+    this.wolf=new Decal(scene,'wolf',188,.78,0xc3d2e0)
+    this.fore=new Decal(scene,'fore',190,.91,0xf5f8ff)
+    this.hind=new Decal(scene,'hind',190,.91,0xf5f8ff)
+    this.glow=new Decal(scene,'halo',200,.39,0xff8a15,true)
+    this.contact=new Decal(scene,'contact',18,.58,0x1d324b)
+    this.all=[this.wolf,this.fore,this.hind,this.glow,this.contact]
+  }
+  draw(h:Hunt,wolf:Creature,hare:Creature,time:number){
+    for(const d of this.all)d.batch.count=0
+    const sense=smooth(.03,.44,h.sniff)*smooth(3.83,3.38,h.sniff)
+    const range=sense?36:20
+    const travel=dist(h.hare,h.wolf)
+    for(let i=h.trail.length-1;i>=0;i--){
+      const p=h.trail[i]
+      const d=dist(p,h.wolf)
+      if(d>range||ice(p.x,p.z)<-.32)continue
+      if(p.kind==='wolf')this.wolf.push(p,p.yaw,.166,.201,1)
+      else {
+        const far=smooth(2,19,d)
+        if(p.foot>=2)this.hind.push(p,p.yaw,.164+far*.06,.231+far*.13,1)
+        else this.fore.push(p,p.yaw,.108+far*.04,.151+far*.1,1)
+        if(sense && p.foot===2){
+          const bright=.7+.23*Math.cos(time*4-d*.62)
+          const strength=.28+smooth(100,0,h.elapsed-p.time)*.72
+          this.glow.push(p,p.yaw,.64+far*.35,.8+far*.32,bright*sense*strength,.036)
+        }
+      }
+    }
+    const p=h.wolf
+    this.contact.push(p,p.yaw,.94,2.1,1,.031)
+    if(travel<35)this.contact.push(hare.group.position,h.hare.yaw,.69,1.1,1,.036)
+    for(const i of [15,20,24,28]){
+      const foot=new T.Vector3().setFromMatrixPosition(wolf.bones[i].matrixWorld)
+      if(foot.y-ground(foot.x,foot.z)<.147)this.contact.push(foot,p.yaw,.22,.33,.7,.021)
+    }
+    for(const d of this.all)d.end()
+  }
+}
+// Particles use world-space velocities. New snow spawns around the camera
+// and wraps out of view, while individual puffs stay where they were emitted.
+export class Weather {
+  tracks:Tracks
+  snow:T.Points<T.BufferGeometry,T.ShaderMaterial>
+  puff:T.Points<T.BufferGeometry,T.ShaderMaterial>
+  clock=0
+  nextBreath=.34
+  source=0
+  breath:Float32Array
+  constructor(scene:T.Scene){
+    this.tracks=new Tracks(scene)
+    const rng=random(13371)
+    const geo=new T.BufferGeometry()
+    const pos=new Float32Array(3300*3)
+    const data=new Float32Array(3300*3)
+    for(let i=0;i<3300;i++){
+      pos[i*3]=rng()*38;pos[i*3+1]=rng()*18;pos[i*3+2]=rng()*38
+      data[i*3]=rng()
+      data[i*3+1]=rng()*tau
+      data[i*3+2]=rng()*.74+.15
+    }
+    geo.setAttribute('position',new T.BufferAttribute(pos,3))
+    geo.setAttribute('param',new T.BufferAttribute(data,3))
+    this.snow=new T.Points(geo,new T.ShaderMaterial({
+      uniforms:{time:{value:0},screenY:{value:760}},
+      transparent:true,depthWrite:false,
+      vertexShader:`
+      attribute vec3 param;
+      uniform float time;
+      uniform float screenY;
+      varying float vAlpha;
+      void main(){
+        vec3 drift=vec3(.3*time+.38*sin(time*1.6+param.y),-time*(.48+.65*param.x),.16*time);
+        vec3 ext=vec3(38.,18.,38.);
+        vec3 p=mod(position-cameraPosition+drift+ext*.5,ext)-ext*.5;
+        vec4 mv=viewMatrix*vec4(p+cameraPosition,1.);
+        gl_Position=projectionMatrix*mv;
+        float d=length(mv.xyz);
+        gl_PointSize=clamp(screenY*(.013+.018*param.x)/max(.55,d),1.2,16.);
+        vAlpha=param.z*.74*(1.-smoothstep(12.,18.,d))*smoothstep(.38,2.,d);
+      }`,
+      fragmentShader:`
+      varying float vAlpha;
+      void main(){
+        float r=length(gl_PointCoord-.5);
+        gl_FragColor=vec4(1.,.98,.93,vAlpha*(1.-smoothstep(.1,.49,r)));
+      }`
+    }))
+    this.snow.frustumCulled=false
+    this.snow.renderOrder=11
+    scene.add(this.snow)
+    const steam=new T.BufferGeometry()
+    this.breath=new Float32Array(96*9)
+    const buf=new T.InterleavedBuffer(this.breath,9)
+    buf.setUsage(T.DynamicDrawUsage)
+    steam.setAttribute('position',new T.InterleavedBufferAttribute(buf,3,0))
+    steam.setAttribute('velocity',new T.InterleavedBufferAttribute(buf,3,3))
+    steam.setAttribute('params',new T.InterleavedBufferAttribute(buf,3,6))
+    this.puff=new T.Points(steam,new T.ShaderMaterial({
+      uniforms:{time:{value:0},screenY:{value:760},mist:{value:stamp('steam')}},
+      transparent:true,depthWrite:false,
+      vertexShader:`
+      attribute vec3 velocity;
+      attribute vec3 params;
+      uniform float time;
+      uniform float screenY;
+      varying float weight;
+      void main(){
+        float age=time-params.x;
+        float t=clamp(age/max(.01,params.y),0.,1.);
+        vec3 p=position+velocity*age;
+        if(params.z<.3)p.y-=.91*age*age;
+        vec4 mv=viewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*mv;
+        gl_PointSize=clamp(screenY*params.z*(.18+t)/max(.01,-mv.z),1.,156.);
+        weight=(1.-t)*smoothstep(0.,.21,t)*.43;
+      }`,
+      fragmentShader:`
+      varying float weight;
+      uniform sampler2D mist;
+      void main(){
+        gl_FragColor=vec4(.97,.976,1.,texture2D(mist,gl_PointCoord).a*weight);
+      }`
+    }))
+    this.puff.frustumCulled=false
+    this.puff.renderOrder=9
+    scene.add(this.puff)
+  }
+  emit(x:number,y:number,z:number,u:number,v:number,w:number,duration:number,size:number){
+    this.breath.set([x,y,z,u,v,w,this.clock,duration,size],this.source*9)
+    this.source=(this.source+1)%96
+    const attr=this.puff.geometry.attributes.position as T.InterleavedBufferAttribute
+    attr.data.needsUpdate=true
+  }
+  paw(p:Paw,speed:number){
+    if(speed<2.6||ice(p.x,p.z)<0)return
+    const k=p.kind==='wolf'?1:.58
+    const y=ground(p.x,p.z)+.05
+    for(let i=0;i<4;i++){
+      const a=p.yaw+Math.random()-.5
+      this.emit(p.x,y,p.z,-Math.sin(a)*k*(1.1+Math.random()),k*Math.random()*.73,Math.cos(a)*k*1.1,.48,k*(.17+.12*Math.random()))
+    }
+  }
+  update(h:Hunt,wolf:Creature,hare:Creature,dt:number,size:number){
+    this.clock+=dt
+    this.tracks.draw(h,wolf,hare,this.clock)
+    for(const o of [this.snow,this.puff]){
+      o.material.uniforms.time.value=this.clock
+      o.material.uniforms.screenY.value=size
+    }
+    if(this.clock>=this.nextBreath){
+      this.nextBreath=this.clock+(h.wolf.speed>3?.47:1.55)
+      for(let i=0;i<7;i++){
+        const a=h.wolf.yaw+(Math.random()-.5)*.81
+        const k=.46+Math.random()*.72, m=wolf.mouth
+        this.emit(m.x,m.y,m.z,Math.sin(a)*k+.13,Math.random()*.41+.14,-Math.cos(a)*k,.99+i*.05,.44+.06*i)
+      }
+    }
+  }
+}

@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="icons" aria-hidden="true">
+  <symbol id="mountain" viewBox="0 0 64 42">
+    <g fill="currentColor"><path d="M1 36 20 13l4 4L34 2l13 17 4-4 12 21H1zm7-3h16l-4-9 5 3 6-14-10 12-1-7zm18 0h17l-3-7 9 6L34 9l2 15-3-4zm22-10 5 5 5 5-7-13z" fill-rule="evenodd"/><circle cx="13" cy="8" r="3.1"/></g>
+  </symbol>
+  <symbol id="paw" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <ellipse cx="11.6" cy="7.5" rx="3.2" ry="5.6" transform="rotate(-8,11.6,7.5)"/><ellipse cx="20.4" cy="7.5" rx="3.2" ry="5.6" transform="rotate(8,20.4,7.5)"/><ellipse cx="4.8" cy="14" rx="3" ry="4.8" transform="rotate(-23,4.8,14)"/><ellipse cx="27.2" cy="14" rx="3" ry="4.8" transform="rotate(23,27.2,14)"/><path d="M16 14c-4.8 0-5.3 4-8.6 6.7-3.7 3.2-3.4 8.3 1.4 8.6 2.4.2 4.4-1.6 7.2-1.6s4.8 1.8 7.2 1.6c4.8-.3 5.1-5.4 1.4-8.6C21.3 18 20.8 14 16 14Z"/>
+  </symbol>
+  <symbol id="sound" viewBox="0 0 24 24"><path d="M11 4 5.5 9H2.7v6h2.8l5.5 5zM15 8a6 6 0 0 1 0 8m3.3-11.3a10 10 0 0 1 0 14.6"/></symbol>
+  <symbol id="muted" viewBox="0 0 24 24"><path d="M11 4 5.5 9H2.7v6h2.8l5.5 5zM16 9l6 6m0-6-6 6"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M3.3 9V3.3H9m6 0h5.7V9m0 6v5.7H15m-6 0H3.3V15"/></symbol>
+  <symbol id="shrink" viewBox="0 0 24 24"><path d="M9 3.3V9H3.3m17.4 0H15V3.3m0 17.4V15h5.7M3.3 15H9v5.7"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.35"/><path d="m9.5 3 .55-1h3.9l.67 2 2.02.92 1.9-.76 2.65 2.95-.85 1.91.65 1.76L23 11.6l-.38 3.53-2.25.56-1 1.72.33 2.14-3 1.86-1.76-1.36-2.12.29-1.21 1.91-3.37-.79-.3-2.33-1.51-1.24-2.39.26-1.59-3.36 1.58-1.53-.01-2.04-1.68-1.49 1.59-3.45 2.3.15L7.8 5.26l.29-2.15Z" transform="translate(-.1 .2) scale(.99)"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.6 2.25"/></symbol>
+  <symbol id="watch" viewBox="0 0 24 24"><circle cx="12" cy="13.8" r="7.9"/><path d="M12 2.25v3.5M9.6 2h4.8M18 7.8l2-2M12 9.2v4.6l2.5 1.2"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="3.6" d="M8.5 5v14m7-14v14"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.7a1.15 1.15 0 0 1 1.7-1L21 11a1.15 1.15 0 0 1 0 2L7.7 20.3a1.15 1.15 0 0 1-1.7-1Z" stroke="none" fill="currentColor"/></symbol>
+  <symbol id="wind" viewBox="0 0 24 24"><path d="M2 8h9a3 3 0 1 0-3-3M2 12h16.5a3 3 0 1 0-3-3M3 16h10a3 3 0 1 1-3 3"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14m0-14L5 19"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4.5 12h15m-6-6 6 6-6 6" stroke-width="2"/></symbol>
+  <symbol id="bolt" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m13.5 1-11 13h8.1L9 23l12-14h-9z"/></symbol>
+  <symbol id="key" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15.4h8"/></symbol>
+</svg>
+<canvas id="world" aria-label="Зимняя тайга. Управляйте волком стрелками."></canvas>
+<div id="edge" hidden></div>
+<div id="cover">
+  <img src="COVER_ART" alt="" fetchpriority="high" id="photo">
+  <div id="wash"></div>
+  <canvas id="flakes" aria-hidden="true"></canvas>
+  <header id="place"><svg><use href="#mountain"/></svg><span>Северная тайга</span></header>
+  <main>
+    <div id="kicker"><svg><use href="#paw"/></svg><span>Зимняя охота</span><i></i></div>
+    <h1>ПО СЛЕДУ</h1>
+    <p>Выследите и поймайте зайца<br>за&nbsp;три минуты.</p>
+    <button class="primary" data-action="start" id="start"><svg><use href="#play"/></svg><span>Начать охоту</span></button>
+  </main>
+  <div id="legend" aria-label="Управление">
+    <div><span class="arrows"><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd></span>Движение</div>
+    <div><kbd>Shift</kbd>Спринт</div>
+    <div><kbd>E</kbd>Чутьё</div>
+    <div><kbd>Пробел</kbd>Бросок</div>
+  </div>
+  <div id="loading" hidden><span class="wheel"></span>Загрузка леса…</div>
+</div>
+<section id="hud" hidden aria-label="Охота">
+  <div id="objective"><svg><use href="#paw"/></svg><div><small>Цель охоты</small><span id="job">Найдите зайца</span></div></div>
+  <div id="timer"><svg><use href="#watch"/></svg><span id="time">03:00</span></div>
+  <div id="strength"><svg><use href="#bolt"/></svg><div><small>Выносливость</small><div class="bar"><i></i></div></div></div>
+  <div id="scentBar"><kbd>E</kbd><svg><use href="#wind"/></svg><span>Чутьё</span><i></i></div>
+  <div id="signal" hidden><svg><use href="#arrow"/></svg><span>Взят след</span></div>
+  <div id="hint" hidden></div>
+  <div id="bite" hidden><kbd>Пробел</kbd>Бросок</div>
+</section>
+<nav id="toolbar" aria-label="Быстрые настройки">
+  <button class="round" data-action="sound" title="Отключить звук" aria-label="Отключить звук"><svg><use href="#sound"/></svg></button>
+  <button class="round" data-action="settings" title="Настройки" aria-label="Настройки"><svg><use href="#gear"/></svg></button>
+  <button class="round" data-action="fullscreen" title="На весь экран" aria-label="На весь экран"><svg><use href="#expand"/></svg></button>
+  <button class="round" data-action="pause" title="Пауза (Esc)" aria-label="Пауза" hidden><svg><use href="#pause"/></svg></button>
+</nav>
+<div id="shade" hidden>
+  <section id="settings" class="panel" role="dialog" aria-modal="true" aria-labelledby="prefTitle" hidden>
+    <button class="round exit" data-action="back" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
+    <h2 id="prefTitle">Настройки</h2>
+    <label for="quality">Графика</label>
+    <select id="quality"><option value="high">Высокая</option><option value="medium">Средняя</option><option value="low">Низкая</option></select>
+    <label for="volume">Громкость <span id="level"></span></label>
+    <input id="volume" type="range" min="0" max="100" step="1" value="70">
+    <h3>Управление</h3>
+    <dl><dt>Стрелки</dt><dd>Бег, поворот, торможение</dd>
+    <dt>Shift</dt><dd>Спринт</dd><dt>E</dt><dd>Принюхаться</dd>
+    <dt>Пробел</dt><dd>Бросок с захватом</dd><dt>Мышь</dt><dd>Тянуть для обзора</dd>
+    <dt>Колесо</dt><dd>Дистанция камеры</dd><dt>Esc</dt><dd>Пауза</dd></dl>
+    <button class="primary" data-action="back">Готово</button>
+  </section>
+  <section id="paused" class="panel center" role="dialog" aria-modal="true" aria-labelledby="pauseTitle" hidden>
+    <svg class="emblem"><use href="#paw"/></svg>
+    <h2 id="pauseTitle">Пауза</h2>
+    <p>Идите по следу. Подберитесь ближе и нажмите пробел для броска.</p>
+    <button class="primary" data-action="resume"><svg><use href="#play"/></svg>Продолжить</button>
+    <button class="secondary" data-action="settings">Настройки и управление</button>
+    <button class="secondary" data-action="restart">Начать заново</button>
+    <button class="secondary" data-action="menu">Главное меню</button>
+  </section>
+  <section id="result" class="center" role="dialog" aria-modal="true" aria-labelledby="finalTitle" hidden>
+    <svg class="emblem"><use href="#paw"/></svg>
+    <h2 id="finalTitle"></h2>
+    <p id="finalText"></p>
+    <button class="primary" data-action="restart">Ещё раз</button>
+    <button class="secondary" data-action="menu">Главное меню</button>
+  </section>
+  <section id="error" class="panel center" role="alertdialog" aria-modal="true" aria-labelledby="errorTitle" hidden>
+    <h2 id="errorTitle">Не удалось запустить игру</h2><p id="errorText"></p>
+    <button data-action="reload" class="primary">Перезагрузить</button>
+  </section>
+</div>
+<noscript>Для запуска игры включите JavaScript в браузере.</noscript>
