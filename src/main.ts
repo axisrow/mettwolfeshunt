@@ -2,6 +2,7 @@ import {type Quality} from './landscape.ts'
 import type {Hunt,View,Forest} from './engine.ts'
 import {prepareGame,prefetch,streamSurfaces} from './loading.ts'
 import {FieldAudio} from './audio.ts'
+import {FrameMeter} from './timing.ts'
 import {random,clamp,tau,bearing,delta} from './math.ts'
 import {levelNames,preyKinds,fauna,type Difficulty,type PreyKind} from './fauna.ts'
 
@@ -12,6 +13,7 @@ const clock=(s:number)=>[Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')
 const cover=el('#cover'),shade=el('#shade'),screen=el<HTMLCanvasElement>('#world')
 const hud=el('#hud'),sound=new FieldAudio()
 const slider=el<HTMLInputElement>('#volume'),option=el<HTMLSelectElement>('#quality')
+const meter=new FrameMeter(),frameInfo=el('#frameInfo')
 const msg=el('#hint'),stamp=el('#time'),job=el('#job'),refresh=el('#scentBar i'),power=el('.bar i')
 const signal=el('#signal'),arrow=el('#signal svg'),prompt=el('#bite')
 const pin=el('#pin'),distance=el('#distance'),chevron=el('#pin svg'),slow=el('#slow'),factor=el('#slow b')
@@ -90,10 +92,23 @@ slider.oninput=()=>{
   volume()
   save()
 }
+function showStats(){
+  frameInfo.hidden=!view||!round
+  if(frameInfo.hidden)return
+  const level={high:'Высокая',medium:'Средняя',low:'Низкая'}[quality]
+  const rate=meter.fps
+  const fps=rate===undefined?'':rate<1?' · <1 FPS':' · '+Math.round(rate)+' FPS'
+  frameInfo.textContent=level+' · '+screen.width+' × '+screen.height+fps
+}
 option.onchange=()=>{
+  const last=quality
   chosenQuality=option.value!=='auto'
   quality=chosenQuality?option.value as Quality:view?.cpu?'low':defaultQuality
-  view?.adjust(quality)
+  if(last!==quality){
+    meter.reset()
+    view?.adjust(quality)
+  }
+  showStats()
   if(view&&quality!=='low')streamSurfaces()
   save()
 }
@@ -115,6 +130,7 @@ function ui(){
   shade.classList.toggle('result',popup==='result')
   for(const p of all('#shade>section'))p.hidden=p.id!==popup
   if(popup==='settings'){
+    showStats()
     el<HTMLDetailsElement>('#sources').open=false
     el('#settings').scrollTop=0
   }
@@ -137,6 +153,7 @@ function waiting(){
   return popup==='paused'||popup==='error'||!!round&&(popup==='guide'||popup==='settings')||document.hidden
 }
 function panel(p:string){
+  meter.pause()
   keys.clear()
   dragging=false
   popup=p
@@ -180,11 +197,10 @@ function guidance(h:Hunt,ready:boolean){
   pin.classList.toggle('ready',ready)
   pin.classList.toggle('out',off)
   pin.classList.toggle('right',off&&right)
-  pin.style.left=(off?(right?innerWidth-61:61):clamp(x,53,innerWidth-53))+'px'
-  const obscured=(!signal.hidden||!slow.hidden)&&Math.abs(x-innerWidth*.5)<135
-  const height=signal.hidden||slow.hidden?167:212
-  const top=Math.min(innerHeight*.45,obscured?height:125)
-  pin.style.top=(off?innerHeight*.45:clamp(y,top,innerHeight*.74))+'px'
+  pin.style.left=(off?(right?innerWidth-72:72):clamp(x,53,innerWidth-53))+'px'
+  // CSS reserves the space occupied by the HUD for this orientation.
+  // Stay independent of synchronous layout reads in the render loop.
+  pin.style.setProperty('--pin-y',(off?innerHeight*.45:Math.min(y,innerHeight*.74))+'px')
   chevron.style.transform=off?'rotate('+(right?-90:90)+'deg)':''
   distance.textContent=metres(h.gap)
   if(course.hidden)return
@@ -310,6 +326,7 @@ async function start(){
     }
     h.signal=s=>sound.signal(h,s)
     view.restart()
+    meter.reset()
     redraw()
     // Shader compilation and texture upload belong to loading time.
     await new Promise<void>(r=>requestAnimationFrame(()=>r()))
@@ -437,7 +454,13 @@ document.addEventListener('visibilitychange',()=>{
   sound.paused=waiting()
   sound.adjust()
 })
-window.addEventListener('resize',()=>{view?.resize();redraw();reseed()})
+window.addEventListener('resize',()=>{
+  view?.resize()
+  meter.reset()
+  if(popup==='settings')showStats()
+  redraw()
+  reseed()
+})
 screen.addEventListener('webglcontextlost',event=>{
   event.preventDefault()
   contextLost=true
@@ -510,7 +533,10 @@ function frame(now:number){
   if(h.phase==='feeding'&&!hud.hidden)ui()
   sound.update(h)
   view.draw(h,Math.min(dt,.35))
-  if(h.phase==='hunt')refreshHud()
+  if(h.phase==='hunt'){
+    meter.frame(now)
+    refreshHud()
+  }
 }
 ui()
 requestAnimationFrame(frame)

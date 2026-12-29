@@ -12,11 +12,13 @@
     "check": "node checks/browser.mjs",
     "check:pursuit": "node checks/pursuit.mjs",
     "check:menu": "node checks/menu.mjs",
+    "check:hud": "node checks/hud.mjs",
     "check:web": "node checks/web.mjs",
     "check:motion": "node checks/studio.mjs",
     "studio": "node tools/studio.mjs",
     "poses": "node tools/poses.mjs",
-    "check:visual": "node checks/visual.mjs"
+    "check:visual": "node checks/visual.mjs",
+    "check:quality": "node checks/quality.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^6.0.0",

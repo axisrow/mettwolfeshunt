@@ -27,6 +27,9 @@ const setQuality=async level=>p.evaluate(level=>{
   if(el('#settings').hidden)throw Error('Settings did not open')
   el('#quality').value=level
   el('#quality').dispatchEvent(new Event('change'))
+  const canvas=el('#world'),label=el('#frameInfo')
+  if(label.hidden||label.textContent.includes('FPS')||!label.textContent.includes(canvas.width+' × '+canvas.height))
+    throw Error('Stale reading after switching graphics')
   window.tickQuality(3600)
   el('#settings .primary').click()
   if(el('#paused').hidden)throw Error('Expected to be paused')

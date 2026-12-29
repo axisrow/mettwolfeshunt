@@ -66,6 +66,7 @@ try{
   await press('Digit2')
   await p.click('#toolbar [data-action=settings]')
   assert.equal(await focus(),'quality')
+  assert.ok(await p.locator('#frameInfo').isHidden())
   await p.selectOption('#quality','medium')
   await p.locator('#quality').focus()
   await press('Tab')
