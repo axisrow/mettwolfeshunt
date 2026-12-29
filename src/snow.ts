@@ -1,3 +1,4 @@
+import {morning} from './daylight.ts'
 import * as T from 'three'
 import {extraMap,maps} from './assets.ts'
 import {SnowDepth,cellCode,printCode} from './prints.ts'
@@ -117,7 +118,7 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
       float grit=texture2D(map,world*.972).g;
       float low=.58*bankTexture+.42*drifts;
       float sand=mix(1.,.798+.286*grain,nearGrain);
-      float snow=clamp(.554+.576*low,.54,1.05)*sand;
+      float snow=clamp(.474+.548*low,.49,1.01)*sand;
       float border=vBank+.86*(bankTexture-.687)+.46*(grain-.71);
       float slush=smoothstep(-.42,.09,border);
       float powder=smoothstep(-.14,.08,border);
@@ -135,7 +136,7 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
       float cavity=smoothstep(.001,.033,-relief);
       float lip=smoothstep(.0008,.011,relief);
       diffuseColor.rgb=mix(surface,vec3(.995,1.,1.)*snow,powder);
-      diffuseColor.rgb*=mix(vec3(.36,.546,.773),vec3(1.,.977,.932),shelter);
+      diffuseColor.rgb*=mix(vec3(.553,.706,.841),vec3(1.,.989,.968),shelter);
       diffuseColor.rgb*=mix(vec3(1.),vec3(.417,.568,.69),cavity);
       diffuseColor.rgb+=lip*vec3(.092,.116,.13);
       diffuseColor.rgb+=glaze*vec3(.137,.155,.156)*smoothstep(.0005,.012,-relief);
@@ -145,15 +146,15 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
     `)
     .replace('#include <normal_fragment_begin>',`
       #include <normal_fragment_begin>
-      // Surface gradients are derived in view space from a height in
-      // metres, so a change of camera FOV cannot change a grain's slope.
-      vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
-      vec3 lateral=cross(dy,normal),forward=cross(normal,dx);
-      float det=dot(dx,lateral);
-      float ripple=(low*.028+grain*.00235+grit*.00087)*(.27+.73*nearGrain);
-      float h=mix(.0041*drifts+.001*grain,ripple,powder);
-      vec3 slope=sign(det)*(dFdx(h)*lateral+dFdy(h)*forward);
-      normal=normalize(normal-slope/max(abs(det),.0000001));
+      // Take filtered samples at a constant world distance. Screen
+      // derivatives alone leave a visible 2x2 quad pattern in grazing light.
+      vec2 di=vec2(.0038,0.);
+      vec2 across=vec2(texture2D(map,uv+di).g-texture2D(map,uv-di).g,
+        texture2D(map,uv+di.yx).g-texture2D(map,uv-di.yx).g)*angle;
+      vec2 small=vec2(texture2D(map,world*.972+di).g-grit,
+        texture2D(map,world*.972+di.yx).g-grit);
+      vec2 wave=(across*.341+small*.256)*(.238+.762*nearGrain);
+      normal=normalize(normal-mat3(viewMatrix)*vec3(wave.x,0.,wave.y)*mix(.37,1.,powder));
       if(abs(relief)>.0001){
         vec2 tx=vec2(printOrigin.w,0.);
         float ex=heightAt(field+tx)-heightAt(field-tx);
@@ -166,11 +167,12 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
       vec3 N=inverseTransformDirection(normal,viewMatrix);
       vec3 V=normalize(cameraPosition-vTerrain);
       vec3 R=reflect(-V,N);
-      float sunlight=clamp(shelter*1.41-.34,.0,1.);
+      float sunlight=smoothstep(.017,.13,reflectedLight.directDiffuse.r);
+      outgoingLight-=totalSpecular*.59*powder;
       if(glaze>.001){
         float fresnel=.124+.87*pow(1.-clamp(dot(N,V),0.,1.),3.8);
         float a=atan(R.x,-R.z)/4.83322+.7359;
-        vec2 skyUV=vec2(abs(fract(a)*2.-1.),.268+asin(clamp(R.y,-1.,1.))*1.1);
+        vec2 skyUV=vec2(abs(fract(a)*2.-1.),.224+asin(clamp(R.y,-1.,1.))*1.1);
         vec3 sky=textureLod(hills,skyUV,3.54).rgb;
         sky=mix(vec3(.318,.484,.644)*(.54+.57*sky.b),sky,.66*(1.-smoothstep(-.98,.11,R.z)));
         vec4 mirrorCoord=iceView*vec4(vTerrain,1.);
@@ -179,11 +181,11 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
         float live=(1.-smoothstep(.43,.5,max(margin.x,margin.y)))*liveReflection;
         vec3 environment=mix(sky,textureLod(reflection,proj,.85+iceDirt*1.68+slush*.7).rgb,live);
         float visible=glaze*(1.-.53*slush-.38*iceDirt)*(.56+.44*shelter);
-        outgoingLight-=glaze*totalSpecular*.38;
+        outgoingLight-=glaze*totalSpecular*.53;
         outgoingLight=mix(outgoingLight,environment*vec3(.825,.923,1.),fresnel*visible);
       }
       float cell=hashSnow(floor(world*192.37));
-      float flash=pow(max(0.,dot(R,normalize(vec3(.023,.276,-1.)))),12.);
+      float flash=pow(max(0.,dot(R,normalize(${morning}))),12.);
       float flakes=smoothstep(.995,1.,cell)*(.074+.42*flash)*nearGrain*powder;
       outgoingLight+=vec3(1.,.948,.851)*flakes*sunlight*(1.-cavity);
       outgoingLight+=vec3(.015,.028,.049)*(.27+.73*sunlight)*powder*(1.-cavity);

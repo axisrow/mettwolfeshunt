@@ -1,3 +1,4 @@
+import {morning} from './daylight.ts'
 import * as T from 'three'
 
 export class Foliage {
@@ -27,7 +28,9 @@ export class Foliage {
   }
 
   layer(map:T.Texture,cutout:number,shadow:T.Texture,role:'crown'|'near'|'far'|'grass'|'spruce'){
-    const m=new T.MeshBasicMaterial({map,vertexColors:true,side:T.DoubleSide,alphaTest:cutout,alphaToCoverage:true})
+    const distant=role==='far'
+    const params={map,vertexColors:true,side:T.DoubleSide,alphaTest:cutout,alphaToCoverage:true}
+    const m=distant?new T.MeshBasicMaterial(params):new T.MeshLambertMaterial(params)
     m.customProgramCacheKey=()=>'winter-'+role
     m.onBeforeCompile=s=>{
       Object.assign(s.uniforms,this.uniforms(),{treeShade:{value:shadow}})
@@ -89,16 +92,31 @@ export class Foliage {
           diffuseColor.a*=coverage;
           if(diffuseColor.a<.1)discard;
           vec3 dir=normalize(vWorld-cameraPosition);
-          float back=max(0.,dot(dir, normalize(vec3(.023,.16,-1.))));
+          float back=max(0.,dot(dir, normalize(${morning})));
           float sun=pow(back,29.);
           float shade=texture2D(treeShade,vWorld.xz/368.+.5).r;
           float lift=smoothstep(0.,.61,vRel.y);
-          float warm=.23*lift+sun*(.35+.48*shade);
+          float warm=.131*lift+sun*(.08+.31*shade);
           vec3 lighting=mix(vec3(.51,.68,.89),vec3(1.,.98,.97),lift*.79+.21*shade);
           diffuseColor.rgb*=lighting;
           diffuseColor.rgb+=warm*vec3(.76,.39,.09)*smoothstep(.25,.78,diffuseColor.b);
-          diffuseColor.rgb+=vec3(.23,.081,.025)*sun*smoothstep(3.,43.,vRange);
+          diffuseColor.rgb+=vec3(.14,.071,.036)*sun*smoothstep(3.,43.,vRange);
         `)
+      if(!distant){
+        s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_begin>',`
+          #include <normal_fragment_begin>
+          // A needle cluster has a rounded upper surface. Blend a skyward
+          // normal with the local branch tangent instead of lighting cards.
+          float snow=smoothstep(.058,.37,diffuseColor.b);
+          vec3 from=normalize(vec3(vRel.x*.68,.25,vRel.z*.68));
+          vec3 up=vec3(.0,1.,.0);
+          vec3 spray=mix(from,up,.55+.39*snow);
+          normal=normalize(normal*.16+mat3(viewMatrix)*spray);
+        `).replace('#include <opaque_fragment>',`
+          outgoingLight+=diffuseColor.rgb*(vec3(.108,.131,.15)+vec3(.284,.18,.081)*sun);
+          #include <opaque_fragment>
+        `)
+      }
     }
     return m
   }

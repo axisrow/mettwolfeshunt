@@ -1,3 +1,4 @@
+import {morning} from './daylight.ts'
 import * as T from 'three'
 import {extraMap} from './assets.ts'
 import {type Species} from './fauna.ts'
@@ -135,13 +136,17 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
       `)
       .replace('#include <opaque_fragment>',`
         vec3 viewDir=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition);
-        vec3 toSun=normalize((viewMatrix*vec4(.023,.22,-1.,0.)).xyz);
+        vec3 toSun=normalize((viewMatrix*vec4(${morning},0.)).xyz);
         float grazing=pow(1.-clamp(abs(dot(normal,viewDir)),0.,1.),2.55);
         float scatter=smoothstep(-.6,.72,dot(-viewDir,toSun));
+        float strike=1.;
+        #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
+          strike=getSunShadow(sunShadowMap[0],sunLightShadows[0],0);
+        #endif
         float faceLight=smoothstep(-.48,.44,dot(normal,toSun));
         vec3 warmth=mix(vec3(.6,.81,1.),vec3(1.,.75,.46),scatter);
         float depthFade=1.-smoothstep(8.,22.,length(vViewPosition));
-        outgoingLight+=warmth*grazing*(.024+.27*scatter*faceLight)*depthFade
+        outgoingLight+=warmth*grazing*(.018+.21*scatter*faceLight*strike)*depthFade
           *${tufts?'(.59+card.y*.87)':'1.'}*mix(.72,1.18,clamp(strand*.49,0.,1.));
         ${tufts?'gl_FragColor=vec4(outgoingLight,diffuseColor.a);':'#include <opaque_fragment>'}
       `)

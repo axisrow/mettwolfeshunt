@@ -7,6 +7,7 @@ import {type Forest, ground} from './terrain.ts'
 import {Landscape,type Quality} from './landscape.ts'
 import {Creature} from './animal.ts'
 import {Weather} from './effects.ts'
+import {Optics} from './optics.ts'
 
 export class View {
   canvas:HTMLCanvasElement
@@ -28,6 +29,7 @@ export class View {
   distance=3
   chaseSpeed=0
   quality:Quality
+  private lens?:Optics
   ready=false
   cpu=false
   constructor(canvas:HTMLCanvasElement,forest:Forest,quality:Quality){
@@ -56,6 +58,9 @@ export class View {
   adjust(quality:Quality){
     this.quality=quality
     this.land.settings=quality
+    this.land.daylight.quality(quality)
+    if(quality==='high')this.lens??=new Optics(this.renderer)
+    else if(this.lens){this.lens.dispose();this.lens=undefined}
     this.wolf.setLow(quality==='low')
     for(const a of Object.values(this.actors))a.setLow(quality==='low')
     for(const tex of Object.values(maps)){tex.anisotropy=quality==='high'?4:1;tex.needsUpdate=true}
@@ -193,6 +198,7 @@ export class View {
     this.land.update(this.camera,this.wolf.group.position,this.angle,this.elapsed,h.trail)
     this.sky.update(h,this.wolf,this.actors,dt*h.timeScale,this.canvas.height)
     this.land.mirror.draw(this.renderer,this.scene,this.camera,this.wolf.group.position,this.land.sky,this.quality==='high')
-    this.renderer.render(this.scene,this.camera)
+    if(this.lens)this.lens.render(this.renderer,this.scene,this.camera,this.land.daylight,this.distance+.22,smooth(.3,2.6,h.finishTime))
+    else this.renderer.render(this.scene,this.camera)
   }
 }

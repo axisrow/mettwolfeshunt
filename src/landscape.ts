@@ -1,3 +1,4 @@
+import {Daylight,morning,sunDir} from './daylight.ts'
 import {snowMaterial,IceView} from './snow.ts'
 import {SnowDepth,SnowCells,snowDivisions,type Tile} from './prints.ts'
 import {type Paw} from './hunt.ts'
@@ -6,12 +7,11 @@ import {Foliage} from './foliage.ts'
 import {trunk,crown,shrub,farTree,snowSkirt,barkMaterial,deadfall,bare,understory} from './trees.ts'
 import * as T from 'three'
 import {maps} from './assets.ts'
-import {type Point, random, tau, mix, clamp, smooth, dist} from './math.ts'
-import {Forest, ground, ice, type Tree} from './terrain.ts'
+import {type Point, clamp, smooth, dist} from './math.ts'
+import {Forest, ground, ice} from './terrain.ts'
 
 const instanceTint=new T.Color()
 const temp = new T.Object3D()
-export const sunDir = new T.Vector3(.023,.29,-1).normalize()
 export type Quality = 'low'|'medium'|'high'
 const horizon = 184
 function sky(){
@@ -32,14 +32,16 @@ function sky(){
     void main(){
       vec3 d=normalize(vDir);
       float u=atan(d.x,-d.z)/4.83322 + .4859;
-      float v=.268+asin(d.y)*1.10;
+      float v=.224+asin(d.y)*1.10;
       float offset=fract(u+.25);
       vec3 sky=texture2D(panorama,vec2(abs(offset*2.-1.),clamp(v,.0,1.))).rgb;
       float back=smoothstep(-.21,.52,d.z);
       float east=1.-smoothstep(.0,.92,abs(atan(d.x,-d.z)));
       sky=mix(vec3(.51,.68,.827)*(.52+.55*sky.b), sky, min(1.,.52+east));
-      float light=max(0.,dot(d,normalize(vec3(.023,.108,-1.))));
-      sky+=vec3(.18,.081,.013)*pow(light,66.)+vec3(.35,.25,.16)*pow(light,1320.);
+      float light=max(0.,dot(d,normalize(${morning})));
+      float luminance=dot(sky,vec3(.246,.645,.109));
+      sky=mix(vec3(luminance),sky,.67);
+      sky+=vec3(.164,.087,.034)*pow(light,58.)+vec3(.421,.298,.205)*pow(light,1620.);
       sky=mix(sky,vec3(.39,.55,.72)*(.3+.59*sky.b),back*.92);
       sky=mix(sky,vec3(.42,.55,.68),smoothstep(.88,.996,d.z));
       sky=mix(sky,vec3(.56,.68,.78),(1.-smoothstep(-.015,.064,v))*.62);
@@ -113,15 +115,18 @@ function canopy(forest:Forest){
   tree.fillStyle='#192e44'
   tree.fillRect(0,0,source.width,source.height)
   for(const p of forest.trees){
-    const len=p.h*3.1,w=p.h*.42
+    const len=p.h*5.7,w=p.h*.42
     shadow(p.x,p.z,p.h*.23,.76)
     ctx.save()
     ctx.translate(p.x,p.z)
     ctx.rotate(.023)
     ctx.scale(1,-1)
-    ctx.globalAlpha=.73
+    ctx.globalAlpha=.39
     ctx.drawImage(source,p.type*source.width/3,0,source.width/3,source.height,-w/2,-len,w,len)
     ctx.restore()
+  }
+  for(const set of forest.plants)for(const p of set){
+    if(p.h>.23)shadow(p.x,p.z,.154+.49*p.width,.38)
   }
   for(const p of forest.rocks){
     shadow(p.x,p.z,p.r*1.6,.91)
@@ -174,12 +179,14 @@ export class Landscape {
   wind=new Foliage()
   subject=this.wind.subject
   prey=this.wind.prey
-  sun=new T.DirectionalLight(0xffce88,2.38)
+  daylight:Daylight
   forest:Forest
   detailed:Batch[]=[]
   bushes:Batch[]=[]
   distant:Batch[]=[]
   reflected:Batch[]=[]
+  shadeTrees:Batch[]=[]
+  shadeBoughs:Batch[]=[]
   stones:Batch[]=[]
   trunk:Batch
   skirt:Batch
@@ -207,13 +214,9 @@ export class Landscape {
     this.forest=forest
     this.sky.layers.enable(1)
     scene.background=new T.Color(0xc3d1db)
-    scene.fog=new T.FogExp2(0xb2c5d6,.0145)
-    scene.add(this.sky,this.sun,this.sun.target,new T.HemisphereLight(0xd0e1ff,0xa9c6e2,1.71))
-    this.sun.shadow.mapSize.set(1024,1024)
-    Object.assign(this.sun.shadow.camera,{near:.33,far:78,left:-9,right:9,bottom:-9,top:9})
-    this.sun.shadow.normalBias=.011
-    this.sun.shadow.bias=-.0003
-    this.sun.shadow.camera.updateProjectionMatrix()
+    this.daylight=new Daylight(scene)
+    scene.add(this.sky)
+    scene.fog=new T.FogExp2(0xadc2d4,.0119)
     maps.snow.wrapS=maps.snow.wrapT=maps.bark.wrapS=maps.bark.wrapT=T.RepeatWrapping
     const shade=canopy(forest)
     const depth=new SnowDepth()
@@ -265,6 +268,18 @@ export class Landscape {
       }),320)
       reflection.mesh.layers.set(1)
       this.reflected.push(reflection)
+      // Layer two is used only while casting sun shadows. Near branches
+      // retain their full cutouts. Distant trees use a light-facing crown.
+      const shade=new Batch(scene,farTree(i),new T.MeshBasicMaterial({
+        map:maps.spruce,side:T.DoubleSide,alphaTest:.49
+      }),500)
+      const close=new Batch(scene,this.detailed[i].mesh.geometry,branch,80)
+      for(const b of [shade,close]){
+        b.mesh.layers.set(2)
+        b.mesh.castShadow=true
+      }
+      this.shadeTrees.push(shade)
+      this.shadeBoughs.push(close)
     }
     for(let i=0;i<6;i++){
       this.basicRock.push(outcrop(i,true))
@@ -275,21 +290,20 @@ export class Landscape {
     for(let i=0;i<4;i++){
       this.bushes.push(new Batch(scene,shrub(i),i===2?sapling:brush,760))
     }
-    this.batches=[...this.detailed,...this.distant,...this.reflected,...this.bushes,...this.stones,...this.thicket,
+    this.batches=[...this.detailed,...this.distant,...this.reflected,...this.shadeTrees,...this.shadeBoughs,...this.bushes,...this.stones,...this.thicket,
       this.trunk,this.skirt,this.snag,this.dead,this.broken,this.stumpSnow,this.sapling,this.young,this.gravel]
     for(const b of [this.trunk,this.skirt,this.snag,this.dead,this.broken,this.stumpSnow,this.young,this.gravel,...this.stones,...this.thicket]){
       b.mesh.receiveShadow=true
     }
+    for(const b of [this.trunk,this.broken,this.dead,this.stumpSnow,this.young,this.gravel,this.sapling,
+      ...this.thicket,...this.bushes,...this.stones])b.mesh.castShadow=true
+    for(const b of [...this.detailed,...this.bushes,this.sapling])b.mesh.receiveShadow=true
   }
   update(cam:T.PerspectiveCamera,focus:T.Vector3,angle:number,time:number,trail:Paw[]){
     const low=this.settings==='low',mid=this.settings==='medium'
     this.wind.clock.value=time
     this.subject.set(focus.x,focus.y+.56,focus.z)
     this.sky.position.copy(cam.position)
-    this.sun.castShadow=!low
-    this.sun.position.copy(focus).addScaledVector(sunDir,39)
-    this.sun.target.position.copy(focus)
-    this.sun.target.updateMatrixWorld()
     if(this.last.distanceToSquared(cam.position)<.29 && Math.abs(angle-this.lastAngle)<.074){
       this.tracks.update(trail,focus,this.settings)
       return
@@ -322,10 +336,20 @@ export class Landscape {
     for(const p of this.forest.trees){
       const {x,z,h,type}=p
       const d=Math.hypot(x-cx,z-cz)
-      if(d>length||behind(x,z,d,7))continue
+      if(d>length)continue
+      const shadow=!low&&d<(mid?43:67)&&Math.abs(cx-x)<(mid?22:36)&&z<cz+(mid?22:37)
+      const visible=!behind(x,z,d,7)
+      if(!visible&&!shadow)continue
       const y=ground(x,z)
       const dir=Math.atan2(cx-x,cz-z)
       const bare=p.rot>5.85&&h>6
+      if(shadow&&!bare){
+        const h0=p.high
+        if(d<(mid?9:17.2)){
+          this.shadeBoughs[type].add(x,y+h*h0,z,p.rot,h,h*(1-h0),1)
+        }else this.shadeTrees[type].add(x,y-.15,z,-sunDir.x,h,h,1)
+      }
+      if(!visible)continue
       const light=.94+.15*Math.cos(p.rot*3)
       if(!low&&!mid&&!bare&&d<74)this.reflected[type].add(x,y-.19,z,dir,h,h,light*.74)
       if(d<detail+5||bare&&d<60){
