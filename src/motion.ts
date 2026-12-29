@@ -1,6 +1,6 @@
 import {binary} from './assets.ts'
-import {type Hunt,strideTime} from './hunt.ts'
-import {smooth,clamp,mix} from './math.ts'
+import {type Hunt,strideTime,strideLength} from './hunt.ts'
+import {smooth,clamp,mix,dist} from './math.ts'
 
 /** Poses from art/retarget.py. 29 absolute sagittal rotations (radians),
  * then horizontal and vertical displacement of the pelvis (metres). */
@@ -28,10 +28,15 @@ export class Locomotion {
   }
   animate(h:Hunt,t:number,hare:boolean){
     const p=this.pose,g=this.stride,m=this.action
-    const a=hare?h.hare:h.wolf
     const eating=h.phase==='feeding'||h.phase==='won'
-    const phase=a.cycle
-    const movement=smooth(.03,hare?2:1.75,a.speed)
+    const contact=eating?h.contact:null
+    const a=hare?(contact?.hare??h.hare):(contact?.wolf??h.wolf)
+    const gait=contact?.gallop??h.gallop
+    const braking=contact?dist(a,hare?h.hare:h.wolf)/strideLength(hare,gait):0
+    const phase=a.cycle+braking
+    const lunge=contact?.lunge??h.lunge
+    const travel=(!hare&&h.elapsed>0&&!contact)?Math.min(a.speed,h.progressSpeed):a.speed
+    const movement=smooth(.03,hare?2:1.75,travel)
     if(hare){
       sample(p,'sitPose',0)
       const listen=smooth(0,1,h.alert)
@@ -44,16 +49,17 @@ export class Locomotion {
       p[5]=p[4]
       p[6]+=m[6]*.67
       p[7]+=m[7]*.67
+      sample(g,'bound',phase,true)
+      blend(p,g,movement)
       if(eating){
+        g.set(p)
         p.fill(0)
         p[0]=-.22;p[1]=-.18;p[3]=-.2;p[4]=-.14
         p[6]=.9;p[7]=1.06
         p[12]=.49;p[17]=.36
         p[21]=-.26;p[25]=-.41
-        return p
+        blend(p,g,contact?smooth(.31,0,h.finishTime):0)
       }
-      sample(g,'bound',phase,true)
-      blend(p,g,movement)
       return p
     }
     sample(p,'rest',(t*.3)%1)
@@ -62,11 +68,18 @@ export class Locomotion {
     p[5]=p[4]-.012
     p[6]=p[7]=p[4]
     sample(g,'trot',phase,true)
-    if(h.gallop>.0001){
+    if(gait>.0001){
       sample(m,'gallop',phase,true)
-      blend(g,m,h.gallop)
+      blend(g,m,gait)
     }
     blend(p,g,movement)
+    if(!eating&&Math.abs(h.pivotSpeed)>.01){
+      sample(g,'trot',h.pivotPhase,true)
+      const stepping=smooth(.02,2.1,Math.abs(h.pivotSpeed))*(1-movement)
+      // The animal takes small steps around the outside shoulder in a pivot.
+      for(let j=11;j<29;j++)p[j]=mix(p[j],g[j],stepping*.19)
+      p[30]+=stepping*g[30]*.12
+    }
     if(h.sniff>0){
       const time=(3.8-h.sniff)/2.07
       const strength=smooth(0,.23,time)*smooth(.92,.56,time)
@@ -84,12 +97,12 @@ export class Locomotion {
       p[4]=mix(p[4],m[4]-.13,weight*.6)
       for(const i of [12,13,14,17,18,19,21,22,23,25,26,27])p[i]=mix(p[i],m[i],weight*.44)
     }
-    if(h.lunge>0){
-      const f=1-h.lunge/strideTime
+    if(lunge>0){
+      const f=1-lunge/strideTime
       const weight=smooth(0,.21,f)*smooth(1,.78,f)
       const drop=smooth(.12,.6,f)*smooth(.98,.77,f)
       // Keep the arc and the legs on the same timeline throughout the leap.
-      sample(g,'gallop',.55+f*.79,true)
+      sample(g,'gallop',.55+f*.79+braking,true)
       blend(p,g,weight)
       sample(m,'strike',.12+.6*f)
       p[30]+=.137*weight*(1-drop*.93)
@@ -106,7 +119,7 @@ export class Locomotion {
       const chew=Math.sin(h.finishTime*7.3)
       p[3]+=((m[3]+.96)*.41+.028*chew)*settle
       p[4]+=((m[4]+1.06)*.58+.056*chew)*settle
-      p[5]=p[4]-.028-.055*(1+chew)*settle
+      p[5]=mix(p[5],p[4]-.028-.055*(1+chew),settle)
     }
     return p
   }

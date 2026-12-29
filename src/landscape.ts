@@ -4,12 +4,11 @@ import {maps} from './assets.ts'
 import {type Point, random, tau, mix, clamp, smooth, dist} from './math.ts'
 import {Forest, ground, ice, type Tree} from './terrain.ts'
 
-const up = new T.Vector3(0,1,0)
 const two = Math.PI*2
 const sign = [-1,1]
 const temp = new T.Object3D()
 type Bill = {x:number,y:number,z:number,rot:number,width:number,h:number}
-export const sunDir = new T.Vector3(.18,.34,-1).normalize()
+export const sunDir = new T.Vector3(.023,.29,-1).normalize()
 export type Quality = 'low'|'medium'|'high'
 const horizon = 184
 function sky(){
@@ -29,14 +28,18 @@ function sky(){
     uniform sampler2D panorama;
     void main(){
       vec3 d=normalize(vDir);
-      float u=atan(d.x,-d.z)/6.2831853 + .463;
-      float v=.243+asin(d.y)*.968;
-      float x=abs(fract(u)*2.-1.);
+      float u=atan(d.x,-d.z)/4.83322 + .4859;
+      float v=.268+asin(d.y)*1.10;
       float offset=fract(u+.25);
       vec3 sky=texture2D(panorama,vec2(abs(offset*2.-1.),clamp(v,.0,1.))).rgb;
-      float back=smoothstep(.01,.52,d.z);
-      sky=mix(sky,vec3(.39,.55,.72)*(.3+.59*sky.b),back*.83);
-      sky=mix(sky,vec3(.56,.68,.78),smoothstep(.064,-.015,v)*.62);
+      float back=smoothstep(-.21,.52,d.z);
+      float east=1.-smoothstep(.0,.92,abs(atan(d.x,-d.z)));
+      sky=mix(vec3(.51,.68,.827)*(.52+.55*sky.b), sky, min(1.,.52+east));
+      float light=max(0.,dot(d,normalize(vec3(.023,.108,-1.))));
+      sky+=vec3(.18,.081,.013)*pow(light,66.)+vec3(.35,.25,.16)*pow(light,1320.);
+      sky=mix(sky,vec3(.39,.55,.72)*(.3+.59*sky.b),back*.92);
+      sky=mix(sky,vec3(.42,.55,.68),smoothstep(.88,.996,d.z));
+      sky=mix(sky,vec3(.56,.68,.78),(1.-smoothstep(-.015,.064,v))*.62);
       sky=mix(sky,vec3(.036,.103,.228),smoothstep(.79,1.5,v));
       gl_FragColor=vec4(sky,1.);
       #include <colorspace_fragment>
@@ -86,17 +89,17 @@ function trunk(){
 function crown(type:number){
   const rnd=random(17*type+137)
   const g=blank()
-  const count=type===1?10:14
+  const count=type===1?12:17
   for(let j=0;j<count;j++){
-    const frac=(j/count)
-    const y=.046+.92*frac
+    const frac=j/count
+    const y=.046+.965*frac
     const tiers=Math.ceil(9.4-frac*3+2*rnd())
     for(let i=0;i<tiers;i++){
       const a=i/tiers*tau+j*1.67+rnd()*.43
       const x=Math.cos(a),z=Math.sin(a)
       const length=(type===1?.168:type===2?.193:.206)*(.45+.56*rnd())*Math.pow(1-frac,.67)
-      const low=y+(rnd()-.5)*.064
-      const drop=length*(.23+.46*rnd())
+      const low=y+(rnd()-.5)*(.064-.038*frac)
+      const drop=length*(.21+.53*rnd()-.25*frac**5)
       const dense=type===2||rnd()<(type===1?.39:.67)
       const shade=(.58+.51*rnd())*(.62+.52*frac)
       const sway=length*(rnd()-.5)*.45
@@ -120,14 +123,17 @@ function crown(type:number){
       }
     }
   }
-  // An upright crown, built from several interleaved tips.
-  for(let j=0;j<3;j++){
-    const a=j*1.047
+  // Use the narrow branch, rising up from the trunk at the tip.
+  for(let j=0;j<7;j++){
+    const a=j*2.39
     strip(g,1)
-    for(const y of [.76,1])for(const k of sign){
-      g.p.push(Math.cos(a)*k*.062-.009,y,Math.sin(a)*k*.062)
-      g.uv.push((type+(k<0?.041:.966))/3,y===1?1:.52)
-      g.c.push(.88,.9,.99)
+    for(const u of [0,1])for(const k of sign){
+      const w=k*(.014-u*.006)
+      const reach=.029*(1-j/7)*u
+      g.p.push(Math.cos(a)*w+Math.sin(a)*reach-.011,.876+j*.009+.069*u,
+               Math.sin(a)*w-Math.cos(a)*reach)
+      g.uv.push(u,k>0?.417:.023)
+      g.c.push(.91,.952,.99)
     }
   }
   return geometry(g)
@@ -190,16 +196,41 @@ function rockMaterial(){
   return mat
 }
 
-function layer(map:T.Texture,cutout:number,fade=true) {
+function layer(map:T.Texture,cutout:number,shadow:T.Texture,subject:T.Vector3) {
   const m=new T.MeshBasicMaterial({map,vertexColors:true,side:T.DoubleSide,alphaTest:cutout})
   m.onBeforeCompile=shader=>{
-    shader.vertexShader='varying float vRange;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+    shader.uniforms.treeShade={value:shadow}
+    shader.uniforms.subject={value:subject}
+    const decl='varying float vRange; varying vec3 vWorld; varying vec3 vRel;\n'
+    shader.vertexShader=decl+shader.vertexShader.replace('#include <project_vertex>',`
       #include <project_vertex>
-      vRange=length(mvPosition.xyz);`)
-    shader.fragmentShader='varying float vRange;\n'+shader.fragmentShader
+      vRange=length(mvPosition.xyz);
+      vWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+      vRel=position;
+    `)
+    shader.fragmentShader=decl+'uniform sampler2D treeShade; uniform vec3 subject;\n'+shader.fragmentShader
       .replace('#include <alphatest_fragment>',`
         #include <alphatest_fragment>
-        if (vRange<1.46) discard;
+        if (vRange<6.8) {
+          // Cut a soft corridor only where a branch or bush passes between
+          // the camera and the animal. Leave the rest of the crown in place.
+          vec3 ray=subject-cameraPosition;
+          float p=clamp(dot(vWorld-cameraPosition,ray)/dot(ray,ray),0.,1.);
+          float radial=length(vWorld-cameraPosition-p*ray);
+          float cover=smoothstep(.45+.40*p,.67+.53*p,radial)*smoothstep(.57,1.42,vRange);
+          float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+          if (cover<=noise) discard;
+        }
+        vec3 dir=normalize(vWorld-cameraPosition);
+        float back=max(0.,dot(dir, normalize(vec3(.023,.108,-1.))));
+        float sun=pow(back,29.);
+        float shade=texture2D(treeShade,vWorld.xz/368.+.5).r;
+        float lift=smoothstep(0.,.61,vRel.y);
+        float warm=.23*lift+sun*(.35+.48*shade);
+        vec3 lighting=mix(vec3(.51,.68,.89),vec3(1.,.98,.97),lift*.79+.21*shade);
+        diffuseColor.rgb*=lighting;
+        diffuseColor.rgb+=warm*vec3(.76,.39,.09)*smoothstep(.25,.78,diffuseColor.b);
+        diffuseColor.rgb+=vec3(.23,.081,.025)*sun*smoothstep(3.,43.,vRange);
       `)
   }
   return m
@@ -253,21 +284,21 @@ function canopy(forest:Forest){
   }
   const source=document.createElement('canvas')
   const im=maps.spruce.image as HTMLImageElement
-  source.width=im.width;source.height=im.height
+  source.width=source.height=324
   const tree=source.getContext('2d')!
-  tree.drawImage(im,0,0)
+  tree.drawImage(im,0,0,source.width,source.height)
   tree.globalCompositeOperation='source-in'
   tree.fillStyle='#192e44'
   tree.fillRect(0,0,source.width,source.height)
   for(const p of forest.trees){
-    const len=p.h*2.7,w=p.h*.4
+    const len=p.h*3.1,w=p.h*.42
     shadow(p.x,p.z,p.h*.23,.76)
     ctx.save()
     ctx.translate(p.x,p.z)
-    ctx.rotate(.178)
+    ctx.rotate(.023)
     ctx.scale(1,-1)
-    ctx.globalAlpha=.68
-    ctx.drawImage(source,p.type*im.width/3,0,im.width/3,im.height,-w/2,-len,w,len)
+    ctx.globalAlpha=.73
+    ctx.drawImage(source,p.type*source.width/3,0,source.width/3,source.height,-w/2,-len,w,len)
     ctx.restore()
   }
   for(const p of forest.rocks){
@@ -296,11 +327,11 @@ function snowMaterial(shadow:T.Texture){
       vec3 grain=texture2D(map,uv).rgb;
       vec3 coarse=texture2D(map,uv.yx*3.2).rgb;
       vec3 flakes=mix(grain,coarse,.26*close);
-      float powder=clamp(.17+dot(flakes,vec3(.37,.37,.31)),.48,1.14);
+      float powder=clamp(.18+dot(flakes,vec3(.34,.34,.29)),.49,1.0);
       vec3 frost=vec3(.365,.515,.66)*(.65+.4*coarse.r)+.12*grain;
       float blend=smoothstep(-.26,.22,vBank+.68*(grain.r-.65));
       diffuseColor.rgb=mix(frost,vec3(1.,1.,.992)*powder,blend);
-      diffuseColor.rgb*=mix(vec3(.33,.51,.728), vec3(.99,.973,.925),print.r);
+      diffuseColor.rgb*=mix(vec3(.31,.52,.73), vec3(1.,.963,.86),print.r);
       diffuseColor.rgb+=step(.9,coarse.r)*.15*close;
     `).replace('#include <specularmap_fragment>',`
       float specularStrength = 1.+(1.-blend)*5.;
@@ -310,14 +341,17 @@ function snowMaterial(shadow:T.Texture){
 }
 
 function snowPatch(x:number,z:number,count:number){
-  const geo=new T.PlaneGeometry(30,30,count,count)
+  // Extend the outer row down so adjacent LODs meet on uneven slopes.
+  const step=30/count
+  const geo=new T.PlaneGeometry(30+2*step,30+2*step,count+2,count+2)
   geo.rotateX(-Math.PI/2)
   geo.translate(x,0,z)
   const p=geo.getAttribute('position')
   const depth=[]
   for(let i=0;i<p.count;i++){
-    const X=p.getX(i),Z=p.getZ(i)
-    p.setY(i,ground(X,Z))
+    const X=clamp(p.getX(i),x-15,x+15),Z=clamp(p.getZ(i),z-15,z+15)
+    const rim=X!==p.getX(i)||Z!==p.getZ(i)
+    p.setXYZ(i,X,ground(X,Z)-(rim?Math.min(.76,step*.53):0),Z)
     depth.push(ice(X,Z))
   }
   geo.setAttribute('bank',new T.Float32BufferAttribute(depth,1))
@@ -329,13 +363,22 @@ function snowPatch(x:number,z:number,count:number){
   }
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   geo.computeVertexNormals()
+  const normal=geo.getAttribute('normal')
+  const n=new T.Vector3()
+  for(let i=0;i<p.count;i++){
+    const X=p.getX(i),Z=p.getZ(i)
+    if(Math.abs(x-X)<14.999&&Math.abs(z-Z)<14.999)continue
+    n.set(ground(X-.12,Z)-ground(X+.12,Z),.24,ground(X,Z-.12)-ground(X,Z+.12)).normalize()
+    normal.setXYZ(i,n.x,n.y,n.z)
+  }
   geo.computeBoundingSphere()
   return geo
 }
 
 export class Landscape {
   sky=sky()
-  sun=new T.DirectionalLight(0xffdb9e,1.66)
+  subject=new T.Vector3()
+  sun=new T.DirectionalLight(0xffce88,2.38)
   forest:Forest
   plants:Bill[][]=[]
   detailed:Batch[]=[]
@@ -347,7 +390,7 @@ export class Landscape {
   basicRock:T.BufferGeometry[]=[]
   fullMat:T.Material
   fullSnow:T.Material
-  basicMat=new T.MeshBasicMaterial({color:0x9caec6})
+  basicMat=rockMaterial()
   basicSnow:T.Material
   settings:Quality
   last=new T.Vector3(0,0,900)
@@ -357,11 +400,11 @@ export class Landscape {
     this.settings=quality
     this.forest=forest
     scene.background=new T.Color(0xc3d1db)
-    scene.fog=new T.FogExp2(0xb9cbd9,.015)
-    scene.add(this.sky,this.sun,this.sun.target,new T.HemisphereLight(0xcfdeff,0xa9c6e2,1.93))
+    scene.fog=new T.FogExp2(0xb2c5d6,.0145)
+    scene.add(this.sky,this.sun,this.sun.target,new T.HemisphereLight(0xd0e1ff,0xa9c6e2,1.71))
     this.sun.shadow.mapSize.set(1024,1024)
     Object.assign(this.sun.shadow.camera,{near:.33,far:78,left:-9,right:9,bottom:-9,top:9})
-    this.sun.shadow.normalBias=.018
+    this.sun.shadow.normalBias=.011
     this.sun.shadow.bias=-.0003
     this.sun.shadow.camera.updateProjectionMatrix()
     maps.snow.wrapS=maps.snow.wrapT=maps.bark.wrapS=maps.bark.wrapT=T.RepeatWrapping
@@ -373,7 +416,7 @@ export class Landscape {
       s.fragmentShader='uniform sampler2D stampMap;\n'+s.fragmentShader.replace('#include <map_fragment>',`
         vec3 print=texture2D(stampMap,vMapUv*6./368.+.5).rgb;
         float snow=texture2D(map,vMapUv).g;
-        diffuseColor.rgb*=mix(vec3(.33,.51,.728), vec3(.99,.973,.925),print.r)*(.27+.66*snow);
+        diffuseColor.rgb*=mix(vec3(.31,.52,.73), vec3(1.,.963,.86),print.r)*(.27+.66*snow);
       `)
     }
     for(let i=-6;i<6;i++)for(let j=-6;j<6;j++){
@@ -386,9 +429,9 @@ export class Landscape {
       this.terrain.push({mesh,coarse,light,pt})
     }
     const bark=new T.MeshLambertMaterial({map:maps.bark,vertexColors:true})
-    const spruce=layer(maps.spruce,.34)
-    const branch=layer(maps.branch,.59)
-    const brush=layer(maps.brush,.33)
+    const spruce=layer(maps.spruce,.34,shade,this.subject)
+    const branch=layer(maps.branch,.55,shade,this.subject)
+    const brush=layer(maps.brush,.33,shade,this.subject)
     const rock=this.fullMat=rockMaterial()
     this.trunk=new Batch(scene,trunk(),bark,400)
     for(let i=0;i<3;i++){
@@ -416,6 +459,7 @@ export class Landscape {
   }
   update(cam:T.PerspectiveCamera,focus:T.Vector3,angle:number){
     const low=this.settings==='low',mid=this.settings==='medium'
+    this.subject.set(focus.x,focus.y+.56,focus.z)
     this.sky.position.copy(cam.position)
     this.sun.castShadow=!low
     this.sun.position.copy(focus).addScaledVector(sunDir,39)
@@ -431,7 +475,7 @@ export class Landscape {
       if(low){
         p.mesh.geometry=d<32?p.coarse:p.light
       }else if(d<34){
-        if(!p.fine)p.fine=snowPatch(p.pt.x,p.pt.z,68)
+        if(!p.fine)p.fine=snowPatch(p.pt.x,p.pt.z,84)
         p.mesh.geometry=p.fine
       }else p.mesh.geometry=p.coarse
       p.mesh.visible=d<(low?80:145)
@@ -452,8 +496,7 @@ export class Landscape {
       const y=ground(x,z)
       const dir=Math.atan2(cx-x,cz-z)
       if(d<detail){
-        // Keep the wolf legible if the camera is inside a low branch.
-        const h0=(d<4.2&&dist(p,focus)<3.15)?Math.max(p.high,Math.min(.65,3.8/h)):p.high
+        const h0=p.high
         this.detailed[type].add(x,y+h*h0,z,p.rot,h,h*(1-h0),.9)
         this.trunk.add(x,y-.22,z,p.rot,h,h+.2,1.06)
       }else{

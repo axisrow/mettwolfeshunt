@@ -27,6 +27,10 @@ export class Hunt {
   phase:RunState='hunt'
   elapsed=0
   finishTime=0
+  contact?:{wolf:Body,hare:Body,lunge:number,gallop:number,stop:Point & {yaw:number},prey:Point}
+  pivotSpeed=0
+  pivotPhase=0
+  progressSpeed=0
   wolf=body(start,0)
   hare:Body
   stamina=1
@@ -35,6 +39,7 @@ export class Hunt {
   sniff=0
   scentDelay=0
   lunge=0
+  rushScale=1
   cooldown=0
   missed=0
   rushes=0
@@ -97,9 +102,13 @@ export class Hunt {
   }
   get gap(){return dist(this.hare,this.wolf)}
   get available(){return this.lunge<=0 && this.cooldown<=0}
+  private jawClear(){
+    const jaw=offset(this.wolf,this.wolf.yaw,.76)
+    return this.forest.clear(this.wolf,jaw,.086)&&this.forest.clear(jaw,this.hare,.086)
+  }
   get canStrike(){
     const a=delta(this.wolf.yaw,bearing(this.wolf,this.hare))
-    return this.gap<(this.running?3.4:4.15) && Math.abs(a)<.52 && this.available && this.forest.clear(this.wolf,this.hare)
+    return this.gap<(this.running?3.4:3.85) && Math.abs(a)<.52 && this.available && this.forest.clear(this.wolf,this.hare) && this.jawClear()
   }
   get timeLeft(){return Math.max(0,limit-this.elapsed)}
   hint(s:string,t=2){this.nextHint=s;this.hintFor=t}
@@ -116,6 +125,11 @@ export class Hunt {
     if(this.gap<4.4 && Math.abs(a)<.45 && this.forest.clear(this.wolf,this.hare)){
       this.wolf.yaw+=clamp(a,-.2,.2)
     }
+    // At muzzle range the wolf bites without jumping past a stationary hare.
+    // For moving prey add its forward travel during the first jaw closure.
+    const forward=this.hare.speed*Math.cos(this.hare.yaw-this.wolf.yaw)
+    const reach=this.gap-.62+forward*.054
+    this.rushScale=this.canStrike?clamp(reach/.7,.035,1):1
     this.reverse=0
     this.lunge=strideTime
     this.sniff=0
@@ -123,14 +137,51 @@ export class Hunt {
     this.rushes++
     this.signal('lunge')
   }
+  private capture(){
+    const w=this.wolf,h=this.hare
+    const yaw=w.yaw+clamp(delta(w.yaw,bearing(w,h)),-.52,.52)
+    const moving=Math.max(0,Math.cos(h.yaw-yaw)*h.speed)
+    const reach=clamp(this.gap-.63,0,.8)
+    // Let both animals travel towards a common resting point. At capture
+    // the wolf still carries momentum and the hare is ahead of the jaw.
+    const length=Math.min(w.speed*.154,reach+.145*moving+.16)
+    let stop={x:w.x,z:w.z,yaw:w.yaw}
+    let prey=offset(w,w.yaw,.63)
+    const jaw=offset(w,w.yaw,.76)
+    for(let d=length;d>=.01;d-=.09){
+      const target=offset(w,yaw,d)
+      const head=offset(target,yaw,.63)
+      if(Math.max(Math.abs(head.x),Math.abs(head.z))>edge)continue
+      if(!this.forest.clear(w,target,.22)||!this.forest.clear(target,head,.13))continue
+      if(!this.forest.clear(h,head,.13)||!this.forest.clear(jaw,head,.12))continue
+      stop={...target,yaw}
+      prey=head
+      break
+    }
+    this.contact={wolf:{...w},hare:{...h},lunge:this.lunge,gallop:this.gallop,stop,prey}
+    this.phase='feeding'
+    h.speed=w.speed=h.lift=w.lift=this.lunge=0
+    this.signal('catch')
+  }
   step(dt:number,keys:Control){
+    if(dt<=0||!Number.isFinite(dt))return
     if(this.phase==='feeding'){
       this.finishTime+=dt
+      const c=this.contact
+      if(c&&this.finishTime<.36+dt){
+        const brake=1-(1-clamp(this.finishTime/.36))**2.5
+        this.wolf.x=mix(c.wolf.x,c.stop.x,brake)
+        this.wolf.z=mix(c.wolf.z,c.stop.z,brake)
+        this.wolf.yaw=mix(c.wolf.yaw,c.stop.yaw,brake)
+        this.hare.x=mix(c.hare.x,c.prey.x,brake)
+        this.hare.z=mix(c.hare.z,c.prey.z,brake)
+      }
       if(this.finishTime>=5.2)this.phase='won'
       return
     }
     if(this.phase!=='hunt')return
     const active=Math.min(dt,this.timeLeft)
+    if(active<=0){this.phase='lost';return}
     this.elapsed+=active
     this.hintFor-=active
     this.sniff=Math.max(0,this.sniff-active)
@@ -146,14 +197,8 @@ export class Hunt {
       const d=dist(nose,this.hare)
       const a=delta(this.wolf.yaw,bearing(this.wolf,this.hare))
       // Only a forward contact, during the motion of the jaw, wins.
-      if(t>=.13 && t<=.99 && d<.65 && Math.abs(a)<1.02 && this.forest.clear(this.wolf,this.hare)){
-        this.phase='feeding'
-        this.hare.speed=0
-        this.wolf.speed=0
-        this.wolf.lift=0
-        this.hare.lift=0
-        this.lunge=0
-        this.signal('catch')
+      if(t>=.13 && t<=.99 && d<.65 && Math.abs(a)<1.02 && this.forest.clear(this.wolf,this.hare) && this.jawClear()){
+        this.capture()
         return
       }
       if(!this.lunge){
@@ -178,7 +223,8 @@ export class Hunt {
     const steering=this.lunge?0:turn*mix(2.84,1.52,smooth(1,11,w.speed))
     w.turn=damp(w.turn,steering,13.5,dt)
     w.yaw+=w.turn*dt
-    if(this.reverse>0){
+    const reversing=this.reverse>0
+    if(reversing){
       const theta=Math.min(this.reverse,dt*4.9)
       w.yaw+=theta
       this.reverse-=theta
@@ -195,14 +241,20 @@ export class Hunt {
     if(this.sniff>3.1)speed=Math.min(speed,2.2)
     if(this.missed)speed*=.32
     w.speed=damp(w.speed,speed,speed===0?10:4.9,dt)
-    if(this.lunge)w.speed=11.4+3.46*Math.sin(this.lunge/strideTime*Math.PI)
+    if(this.lunge){
+      const progress=1-this.lunge/strideTime
+      w.speed=(11.4+3.46*Math.sin(progress*Math.PI))*mix(this.rushScale,1,smooth(.14,.46,progress))
+    }
     const p=offset(w,w.yaw,w.speed*dt)
     this.forest.resolve(p,.24)
     const displacement=dist(p,w)
+    this.progressSpeed=damp(this.progressSpeed,displacement/dt,19,dt)
+    this.pivotSpeed=damp(this.pivotSpeed,(reversing?4.9:w.turn)*smooth(1.7,.1,this.progressSpeed),14,dt)
+    this.pivotPhase+=Math.abs(this.pivotSpeed)*.62*dt
     this.totalDistance+=displacement
     w.x=p.x;w.z=p.z
     w.lift=this.forest.vault(w,.95)
-    this.gallop=damp(this.gallop,smooth(4.3,8.2,w.speed),9,dt)
+    this.gallop=damp(this.gallop,smooth(4.3,8.2,this.progressSpeed),9,dt)
     this.feet(w,false,displacement)
   }
   chooseDirection(){
@@ -230,8 +282,14 @@ export class Hunt {
     const h=this.hare,w=this.wolf,d=this.gap
     const noise=7.8+smooth(0,11,w.speed)*7.2
     if(!this.running){
-      this.alert=d<noise+10?Math.min(1,this.alert+dt*2):0
-      if(this.alert)h.yaw+=clamp(delta(h.yaw,bearing(h,w)),-dt*2.7,dt*2.7)
+      this.alert=clamp(this.alert+dt*(d<noise+10?2:-1.55))
+      // A watchful hare can see behind it. Turn side-on before bolting,
+      // keeping the rear paws aimed for a push away from the wolf.
+      if(this.alert){
+        const away=bearing(w,h)
+        const side=delta(away,h.yaw)<0?-1:1
+        h.yaw+=clamp(delta(h.yaw,away+side*1.09),-dt*2.7,dt*2.7)
+      }
       if(d<noise && (d<6.8||this.forest.clear(w,h))){
         this.running=true
         this.escape=0
@@ -248,7 +306,9 @@ export class Hunt {
     const turn=clamp(delta(h.yaw,this.targetAngle),-7*dt,7*dt)
     h.yaw+=turn
     h.turn=damp(h.turn,turn/dt,12,dt)
-    const speed=(9.95-smooth(1,9,this.escape)*2.1-Math.abs(turn)*16)*(1-smooth(23,36,d)*.82)
+    const cornering=Math.abs(turn/dt)
+    const launch=1-.82*smooth(.73,1.9,Math.abs(delta(h.yaw,this.targetAngle)))
+    const speed=(9.95-smooth(1,9,this.escape)*2.1-cornering*.184)*(1-smooth(23,36,d)*.82)*launch
     h.speed=damp(h.speed,speed,9,dt)
     const p=offset(h,h.yaw,h.speed*dt)
     this.forest.resolve(p,.16)

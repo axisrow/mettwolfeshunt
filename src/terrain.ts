@@ -60,6 +60,19 @@ export class Forest {
       const h=4.5+rng()*10.7+Math.max(0,clearing)*4
       pine(x,z,h,Math.floor(rng()*3),.06+rng()*.22)
     }
+    // A mix of saplings and mature trees keeps a window to the sunrise
+    // above the winding creek on the initial approach.
+    for(const tree of this.trees){
+      const dx=tree.x+.78,dz=61-tree.z
+      if(dz<22||dz>114)continue
+      const angle=Math.atan2(dx,dz)
+      const cap=1.5+dz*(.048+Math.min(1,Math.abs(angle-.012)/.32)**1.72*.33)
+      if(cap<tree.h){
+        const scale=cap/tree.h
+        tree.h=cap;tree.r*=scale
+        tree.high=Math.min(tree.high,.083)
+      }
+    }
     for(let i=0;i<1150;i++){
       const x=rng()*305-152,z=rng()*305-152
       if(ice(x,z)<.2||(Math.abs(x)<4 && z>20 && z<66))continue

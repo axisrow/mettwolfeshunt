@@ -2,7 +2,7 @@ import * as T from 'three'
 import {binary,maps} from './assets.ts'
 import {type Hunt} from './hunt.ts'
 import {Locomotion,parent} from './motion.ts'
-import {smooth,clamp,random,delta,bearing} from './math.ts'
+import {smooth,clamp,random,delta,bearing,mix} from './math.ts'
 import {ground} from './terrain.ts'
 const V=T.Vector3
 
@@ -209,35 +209,117 @@ export class Creature {
       b[i].quaternion.premultiply(this.plane)
     }
   }
-  animate(hunt:Hunt,t:number){
+  private foot=new V()
+  private clearance(last:number,flat:boolean){
+    const foot=this.foot.copy(this.bones[last].position).applyQuaternion(this.group.quaternion).add(this.group.position)
+    // A compact toe pad rolls forward as the wrist leaves the snow.
+    const tip=this.hare?.046:.056
+    const inclination=this.bones[last].rotation.x
+    const pad=this.rest[last].y
+    const height=pad*Math.cos(inclination)+Math.max(0,-tip*Math.sin(inclination))
+    return foot.y-(flat?0:ground(foot.x,foot.z))-height
+  }
+  private plant(flat:boolean){
+    const b=this.bones,r=this.rest
+    const size=this.hare?.35:1
+    const paws=[15,20,24,28]
+    // Remember which paws the clip planted before correcting any of them.
+    const supports=paws.map(last=>{
+      const y=b[last].position.y-r[last].y
+      return smooth(size*.032,size*.002,y)
+    })
+    if(!flat){
+      // Fit a tangent line through the load-bearing paws on convex banks.
+      // Weight by the clip's contact envelope to avoid snapping at toe-off.
+      let mass=0,lever=0,error=0,lever2=0,torque=0
+      for(let j=0;j<4;j++){
+        const w=supports[j]
+        if(w===0)continue
+        const reach=-b[paws[j]].position.z
+        const depth=this.clearance(paws[j],false)
+        mass+=w
+        error+=w*depth
+        lever+=w*reach
+        lever2+=w*reach*reach
+        torque+=w*depth*reach
+      }
+      const tilt=(lever*error-mass*torque)/(.036*size*size+mass*lever2-lever*lever)
+      const raise=-(error+lever*tilt)/(.22+mass)
+      this.group.rotation.x+=clamp(tilt,-.098,.098)
+      this.group.position.y+=clamp(raise,-.06*size,.06*size)
+    }
+    for(let iter=0;iter<3;iter++){
+      let deepest=-Infinity,worst=0
+      for(const [index,last] of paws.entries()){
+        const clearance=this.clearance(last,flat)
+        const loading=supports[index]
+        // A soft constraint only near contact. In midair retain the source
+        // animation. Slopes change the foot height, never the segment scale.
+        if(clearance>.001 && loading<.01)continue
+        const lift=clamp(-clearance*(clearance<0?1:loading),-.046*size,.064*size)
+        const first=last<21?last-4:last-3
+        if(Math.abs(lift)>.001*size){
+          let aa=.002*size*size,ab=0,bb=.021*size*size
+          for(let i=first;i<last;i++){
+            const v=b[i+1].position,q=b[i].position
+            const dy=v.y-q.y,dz=v.z-q.z
+            aa+=dz*dz;ab-=dz*dy;bb+=dy*dy
+          }
+          // Damped least squares. Distribute the height adjustment across
+          // all segments with a bound on the change of joint angle.
+          const norm=lift/(aa*bb-ab*ab)
+          for(let i=first;i<last;i++){
+            const v=b[i+1].position,q=b[i].position
+            const theta=norm*(-bb*(v.z-q.z)-ab*(v.y-q.y))
+            b[i].rotation.x+=clamp(theta,iter===0?-.068:-.035,iter===0?.068:.035)
+          }
+          for(let i=first+1;i<=last;i++)
+            b[i].position.copy(r[i]).sub(r[i-1]).applyQuaternion(b[i-1].quaternion).add(b[i-1].position)
+        }
+        const remaining=this.clearance(last,flat)
+        deepest=Math.max(deepest,-remaining)
+        worst=Math.max(worst,remaining*loading)
+
+      }
+      if(deepest>0)this.group.position.y+=deepest
+      if(deepest<.003*size&&worst<.004*size)break
+    }
+  }
+  animate(hunt:Hunt,t:number,flat=false){
     const hare=this.hare,a=hare?hunt.hare:hunt.wolf
     const feeding=hunt.phase==='feeding'||hunt.phase==='won'
     const p=this.motion.animate(hunt,t,hare)
     const b=this.bones,r=this.rest
-    const gnd=ground(a.x,a.z)
+    const gnd=flat?0:ground(a.x,a.z)
     const c=Math.cos(a.yaw),s=Math.sin(a.yaw)
-    const dy=(f:number,right=0)=>ground(a.x+s*f+c*right,a.z-c*f+s*right)-gnd
+    const dy=(f:number,right=0)=>flat?0:ground(a.x+s*f+c*right,a.z-c*f+s*right)-gnd
     const half=hare?.139:.35
     const pitch=clamp(Math.atan2(dy(half)-dy(-half),half*2),-.42,.42)
     const cross=clamp(Math.atan2(dy(0,.17)-dy(0,-.17),.34),-.32,.32)
-    const speed=smooth(.03,hare?2:1.75,a.speed)
+    const speed=smooth(.03,hare?2:1.75,feeding?(hunt.contact?.[hare?'hare':'wolf']?.speed??0):a.speed)
+      *(feeding?1-smooth(0,.38,hunt.finishTime):1)
     const lean=clamp(-a.turn*(hare?.024:.062)*speed,-.185,.185)
     // Rotate about the surface at the feet. Offsets and all bone vectors
     // keep their length, including during blends between gaits.
-    this.group.position.set(a.x,gnd+a.lift,a.z)
+    const settle=feeding?smooth(0,.35,hunt.finishTime):0
+    const air=feeding?(hunt.contact?.[hare?'hare':'wolf']?.lift??0)*(1-settle):a.lift
+    this.group.position.set(a.x,gnd+air,a.z)
     this.group.rotation.set(pitch,-a.yaw,cross+lean,'YXZ')
     if(hare&&feeding){
       const w=hunt.wolf
-      const x=w.x+.67*Math.sin(w.yaw),z=w.z-.67*Math.cos(w.yaw)
-      this.group.position.set(x,ground(x,z)+.065,z)
-      this.group.rotation.set(0,-w.yaw-1.28,1.52,'YXZ')
+      const x=w.x+.63*Math.sin(w.yaw),z=w.z-.63*Math.cos(w.yaw)
+      const fall=hunt.contact?settle:1
+      const dest=(flat?0:ground(x,z))+.088
+      this.group.position.set(hunt.contact?a.x:x,mix(gnd+air,dest,fall),hunt.contact?a.z:z)
+      this.group.rotation.set(pitch*(1-fall),-a.yaw-delta(a.yaw,w.yaw+1.18)*fall,
+                              mix(cross+lean,1.5,fall),'YXZ')
     }
     let look=0
     if(hare)look=(1-speed)*.23*Math.sin(t*1.6)*(1-hunt.alert)
     else{
       const seeking=smooth(3.21,2.2,hunt.sniff)*smooth(.12,.76,hunt.sniff)
       const point=clamp(delta(a.yaw,bearing(a,hunt.sensedAt)),-.8,.8)
-      look=-point*seeking-a.turn*.09+.106*Math.sin(t*.89)*(1-speed)*(feeding?.26:1)
+      look=-point*seeking-a.turn*.09*(1-settle)+.106*Math.sin(t*.89)*(1-speed)*(feeding?.26:1)
     }
     const bend=-a.turn*.034*speed
     b[0].position.copy(r[0])
@@ -254,7 +336,7 @@ export class Creature {
         roll=(i===7?1:-1)*(-.063+twitch*.105)
       }
       if(i>=8&&i<=10&&!hare){
-        yaw=.17*Math.sin(t*2-i*.47)-a.turn*.15
+        yaw=.17*Math.sin(t*2-i*.47)-a.turn*.15*(1-settle)
         roll=.085*Math.sin(t*2.68-i*.6)
       }
       if(i>3&&i<8)tilt-=pitch*.27
@@ -276,6 +358,7 @@ export class Creature {
         }
       }
     }
+    if(air<.006 && !(feeding&&hare))this.plant(flat)
     const blink=1-.92*smooth(.976,.999,Math.cos(t*1.67))
     for(const e of this.eyes){
       if(!e.userData.height)e.userData.height=e.scale.y

@@ -17,23 +17,23 @@ const msg=el('#hint'),stamp=el('#time'),job=el('#job'),refresh=el('#scentBar i')
 const signal=el('#signal'),arrow=el('#signal svg'),prompt=el('#bite')
 const keys=new Set<string>()
 let view:View|null=null,forest:Forest,round:Hunt|null=null
-let quality:Quality='high',popup='',previous='',loading=false,clockMs=0
+const defaultQuality:Quality=(navigator.hardwareConcurrency||8)<=4?'medium':'high'
+let quality:Quality=defaultQuality,chosenQuality=false,popup='',previous='',loading=false,clockMs=0
 let dragging=false,lastX=0,lastY=0
 let played=0
 let contextLost=false
 let firstFrame=false
 const version='sled.1'
 function save(){
-  try{localStorage.setItem(version,JSON.stringify({quality,volume:sound.level,muted:sound.muted}))}catch{}
+  try{localStorage.setItem(version,JSON.stringify({quality:chosenQuality?quality:undefined,volume:sound.level,muted:sound.muted}))}catch{}
 }
 try{
   const prefs=JSON.parse(localStorage.getItem(version)||'{}')
-  if(['high','medium','low'].includes(prefs.quality))quality=prefs.quality
-  else if((navigator.hardwareConcurrency||8)<=4)quality='medium'
+  if(['high','medium','low'].includes(prefs.quality)){quality=prefs.quality;chosenQuality=true}
   if(Number.isFinite(prefs.volume))sound.level=clamp(prefs.volume)
   sound.muted=prefs.muted===true
 }catch{}
-option.value=quality
+option.value=chosenQuality?quality:'auto'
 function icon(name:string,symbol:string,title:string){
   const btn=button(name)
   btn.querySelector('use')!.setAttribute('href','#'+symbol)
@@ -56,7 +56,8 @@ slider.oninput=()=>{
   save()
 }
 option.onchange=()=>{
-  quality=option.value as Quality
+  chosenQuality=option.value!=='auto'
+  quality=chosenQuality?option.value as Quality:view?.cpu?'low':defaultQuality
   view?.adjust(quality)
   save()
 }
@@ -85,7 +86,7 @@ function panel(p:string){
   dragging=false
   popup=p
   clockMs=performance.now()
-  sound.paused=p==='paused'||p==='error'
+  sound.paused=p==='paused'||p==='error'||(p==='settings'&&previous==='paused')||document.hidden
   sound.adjust()
   ui()
 }
@@ -139,6 +140,7 @@ function redraw(){
 }
 async function start(){
   if(loading||contextLost)return
+  unfocused=false
   loading=true
   keys.clear()
   popup=''
@@ -146,13 +148,23 @@ async function start(){
   sound.reset()
   void sound.activate()
   try{
+    const seed=1+Math.floor(Math.random()*0x3fffffff)+played++
     await new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))
     if(!view){
       await prepareMaps()
+      // A software-only WebGL context is common on VMs without a GPU.
+      // Keep high detail on the target gaming PC and respect manual choices.
+      if(!chosenQuality){
+        const probe=document.createElement('canvas').getContext('webgl2',{powerPreference:'high-performance'})
+        const info=probe?.getExtension('WEBGL_debug_renderer_info')
+        if(probe&&info&&/swiftshader|llvmpipe|software renderer/i.test(probe.getParameter(info.UNMASKED_RENDERER_WEBGL))){
+          quality='low'
+        }
+        probe?.getExtension('WEBGL_lose_context')?.loseContext()
+      }
       forest=new Forest()
       view=new View(screen,forest,quality)
     }
-    const seed=1+Math.floor(Math.random()*0x3fffffff)+played++
     const h=new Hunt(forest,seed)
     round=h
     h.landed=p=>{
@@ -168,6 +180,7 @@ async function start(){
     clockMs=performance.now()
     firstFrame=true
     ui()
+    if(document.hidden||unfocused)pause()
   }catch(e){fail(e)}
 }
 function menu(){
@@ -253,10 +266,12 @@ window.addEventListener('keydown',e=>{
   if(code==='KeyE')round.smell()
 })
 window.addEventListener('keyup',e=>keys.delete(e.code))
-window.addEventListener('blur',pause)
+let unfocused=false
+window.addEventListener('blur',()=>{unfocused=true;pause()})
+window.addEventListener('focus',()=>{unfocused=false})
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)pause()
-  sound.paused=document.hidden||popup==='paused'
+  sound.paused=document.hidden||popup==='paused'||popup==='error'||(popup==='settings'&&previous==='paused')
   sound.adjust()
 })
 window.addEventListener('resize',()=>{view?.resize();redraw();reseed()})
