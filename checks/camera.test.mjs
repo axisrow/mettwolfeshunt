@@ -8,15 +8,18 @@ import {fauna,preyKinds} from '../src/fauna.ts'
 import {offset,dist,delta} from '../src/math.ts'
 
 const forest=new Forest(),dt=1/30-1e-9,go={...neutral(),up:true}
-const examples=[1,2,3,4,5,9,17,24,37,59,68,70,322,330,333,343,362,475]
+// Tight turns, overhanging spruce, the bank and the former sightline
+// overlaps. The short run always includes these regressions.
+const examples=[1,2,3,4,5,9,17,24,37,59,68,70,75,227,242,285,302,317,
+  322,330,333,343,362,380,443,475,532,617]
 const frames=Number(process.env.CAMERA_ROUTES??examples.length)
 function project(c,p,height){
   return new Vector3(p.x,ground(p.x,p.z)+height,p.z).project(c.camera)
 }
-function advance(c,h,keys){
-  const n=Math.ceil(dt*90*Math.max(1,h.timeScale))
-  for(let i=0;i<n;i++)h.step(dt/n,keys)
-  c.moveCamera(h,dt)
+function advance(c,h,keys,elapsed=dt){
+  const n=Math.ceil(elapsed*90*Math.max(1,h.timeScale))
+  for(let i=0;i<n;i++)h.step(elapsed/n,keys)
+  c.moveCamera(h,elapsed)
 }
 test('in the recorded approach the body of the hare clears the muzzle from the prompt to the leap',()=>{
   const h=new Hunt(forest,9,'easy')
@@ -48,7 +51,7 @@ test('in the recorded approach the body of the hare clears the muzzle from the p
 })
 
 test('camera clears solid obstacles, keeps all four prey species on screen and settles after the landing',t=>{
-  let steps=0,aimed=0,sighted=0,close=0,overlap=0,seen=0
+  let steps=0,aimed=0,sighted=0,close=0,overlap=0,seen=0,largestStep=0
   for(let route=0;route<frames;route++){
     // Include the close trunks that shorten the arm to under a metre.
     const seed=frames<=examples.length?examples[route]:route+1
@@ -60,11 +63,16 @@ test('camera clears solid obstacles, keeps all four prey species on screen and s
     c.moveCamera(h,0)
     for(let i=0;i<30*90&&h.finishTime<3.33;i++){
       if(h.canStrike&&!h.lunge)h.attack()
-      const prev=c.angle
+      const prev=c.angle,lastRadius=c.distance
       advance(c,h,go)
       const w=h.wolf,a=h.quarry,eye=c.camera.position
       const label=kind+' '+seed+' frame '+i
       assert.ok(Math.abs(delta(prev,c.angle))<.22,label+' angular step')
+      if(h.gap<7){
+        const change=Math.abs(c.distance-lastRadius)
+        largestStep=Math.max(largestStep,change)
+        assert.ok(change<.48,label+' abrupt zoom')
+      }
       assert.ok(eye.y>ground(eye.x,eye.z)+.46,label+' below ground')
       forest.near(eye.x,eye.z,b=>{
         if(b.kind==='tree'||b.h>eye.y-ground(eye.x,eye.z)-.04)
@@ -75,14 +83,15 @@ test('camera clears solid obstacles, keeps all four prey species on screen and s
         const nose=project(c,offset(w,w.yaw,.705),.68+w.lift)
         const body=project(c,a,fauna[kind].body*.56+a.lift)
         aimed++
-        if(examples.includes(seed)){
-          assert.ok(Math.abs(body.y)<.8,label+' framing')
-          assert.ok(c.marker(h).y<.93,label+' pin')
-        }
+        assert.ok(Math.abs(body.y)<.8,label+' framing')
+        assert.ok(c.marker(h).y<.93,label+' pin')
         if(Math.abs(body.x)<.94&&Math.abs(body.y)<.8&&body.z<1)sighted++
         if(h.gap>=2&&h.gap<=4.2){
           close++
-          if(Math.abs(body.x-nose.x)<.059&&Math.abs(body.y-nose.y)<.14)overlap++
+          if(Math.abs(body.x-nose.x)<.059&&Math.abs(body.y-nose.y)<.14){
+            overlap++
+            assert.ok(!examples.includes(seed),label+' target behind the muzzle')
+          }
         }
       }
       if(h.finishTime>=3.33){
@@ -92,10 +101,26 @@ test('camera clears solid obstacles, keeps all four prey species on screen and s
     }
     assert.equal(h.phase,'feeding',kind+' '+seed)
   }
-  t.diagnostic(JSON.stringify({routes:frames,steps,aimed,sighted,close,overlap,seen}))
+  t.diagnostic(JSON.stringify({routes:frames,steps,aimed,sighted,close,overlap,seen,largestStep}))
   assert.equal(seen,frames)
-  assert.ok(sighted/aimed>.995)
-  assert.ok(overlap/close<.02)
+  assert.ok(sighted/aimed>.999)
+  assert.ok(overlap/close<.001)
+})
+test('the approach and braking step beside a trunk are smooth at different refresh rates',()=>{
+  for(const hz of [24,60,120]){
+    const h=new Hunt(forest,17,'easy'),c=new FollowCamera()
+    h.pick('hare',true,false)
+    c.setViewport(1920,1080)
+    c.moveCamera(h,0)
+    const step=1/hz-1e-9
+    for(let i=0;i<hz*60&&h.finishTime<.55;i++){
+      if(h.canStrike&&!h.lunge)h.attack()
+      const start=c.distance
+      advance(c,h,go,step)
+      if(h.gap<7)assert.ok(Math.abs(c.distance-start)<11*step,hz+' Hz, frame '+i)
+    }
+    assert.ok(h.finishTime>=.55)
+  }
 })
 test('manual orbit can put a trunk behind the back, even closer than one metre',()=>{
   const h=new Hunt(forest,12)

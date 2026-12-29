@@ -9,6 +9,10 @@ import {approach,remaining,type Route} from './guide.ts'
 export {stepPhase,strideLength}
 export const limit=180
 export const strideTime=.39
+// The same easing applies to any remaining segment of this stop. The
+// camera uses it to anticipate the last step after speed has reached zero.
+export const brakeTime=.36
+export const brakeProgress=(fraction:number)=>1-(1-clamp(fraction))**2.5
 // The narrow contact window at the end of the leap must be sampled at the
 // same instants for prediction, slow motion and any display refresh rate.
 const strikeFrames=120
@@ -252,8 +256,8 @@ export class Hunt {
       this.finishTime+=dt
       this.simTime+=dt
       const c=this.contact!
-      if(this.finishTime<.36+dt){
-        const brake=1-(1-clamp(this.finishTime/.36))**2.5
+      if(this.finishTime<brakeTime+dt){
+        const brake=brakeProgress(this.finishTime/brakeTime)
         this.wolf.x=mix(c.wolf.x,c.stop.x,brake)
         this.wolf.z=mix(c.wolf.z,c.stop.z,brake)
         this.wolf.yaw=mix(c.wolf.yaw,c.stop.yaw,brake)

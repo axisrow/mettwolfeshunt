@@ -1,7 +1,7 @@
 import * as T from 'three'
-import {type Hunt} from './hunt.ts'
+import {brakeTime,brakeProgress,type Hunt} from './hunt.ts'
 import {fauna} from './fauna.ts'
-import {delta,offset,clamp,smooth,mix,damp,bearing,tau} from './math.ts'
+import {delta,dist,offset,clamp,smooth,mix,damp,bearing,tau} from './math.ts'
 import {ground} from './terrain.ts'
 
 // Takes only simulation state and time, so camera motion and framing can
@@ -26,6 +26,8 @@ export class FollowCamera {
   private bank=0
   private bob=0
   private swing=0
+  // Unobstructed direction, kept apart from brief adjustments around trunks.
+  private followYaw=0
   reduced=false
   setViewport(width:number,height:number){
     const aspect=width/height
@@ -38,7 +40,7 @@ export class FollowCamera {
   }
   resetCamera(){
     this.angle=this.zoom=this.orbit=this.pitch=this.retain=0
-    this.side=this.pursuit=this.shoulder=this.bank=this.bob=this.swing=0
+    this.followYaw=this.side=this.pursuit=this.shoulder=this.bank=this.bob=this.swing=0
     this.endAngle=undefined
     this.ready=false
   }
@@ -111,7 +113,7 @@ export class FollowCamera {
   // side of the trunk. A minimum arm length would put the eye inside it.
   private placeArm(h:Hunt,desired:number,length:number,rise:number,dt:number){
     const w=h.wolf,base=ground(w.x,w.z)
-    const obstacles:{x:number,z:number,r:number,d:number}[]=[]
+    const obstacles:{x:number,z:number,r:number,d:number,tall:boolean}[]=[]
     h.forest.near(w.x,w.z,b=>{
       const x=b.x-w.x,z=b.z-w.z,d=Math.hypot(x,z)
       if(d>length+b.r+.99)return
@@ -119,17 +121,18 @@ export class FollowCamera {
         const height=ground(b.x,b.z)+b.h-base
         if(height<.54+Math.max(0,d-b.r)*(rise-.63)/length)return
       }
-      obstacles.push({x,z,r:b.r+.146,d})
+      obstacles.push({x,z,r:b.r+.146,d,tall:b.kind==='tree'||b.h>1.3})
     })
     // Choose a clear shoulder before the view is blocked. Penalize changing
     // sides more than holding a small deflection for another couple of steps.
     const forward=Math.min(2.42,w.speed*h.timeScale*.26)
     const projected=Math.min(1.48,forward)
-    const span=(angle:number,soft=false,future=0)=>{
+    const span=(angle:number,soft=false,future=0,tallOnly=false,travelYaw=w.yaw)=>{
       const c=Math.cos(angle),s=Math.sin(angle)
-      const dx=future*Math.sin(w.yaw),dz=-future*Math.cos(w.yaw)
+      const dx=future*Math.sin(travelYaw),dz=-future*Math.cos(travelYaw)
       let safe=length+(soft?.57:0)
       for(const b of obstacles){
+        if(tallOnly&&!b.tall)continue
         const x=b.x-dx,z=b.z-dz
         const along=z*c-x*s
         if(along<=0)continue
@@ -142,6 +145,7 @@ export class FollowCamera {
     }
     let best=0
     const guided=this.pursuit*(1-smooth(.06,.9,h.finishTime))
+    const close=smooth(5.53,3.42,h.gap)
     // At rest the selected end angle has already been checked for a clear
     // line of sight. Release the extra margin for obstacles behind the eye.
     const ending=smooth(.3,1.54,h.finishTime)
@@ -152,7 +156,7 @@ export class FollowCamera {
         const turn=.066*j
         const loss=mix(length+.57-span(desired+turn,true),length-span(desired+turn),ending)
         const future=projected?length+.57-span(desired+turn,true,projected):0
-        const hidden=Math.max(0,-this.side*turn-.09)*guided
+        const hidden=Math.max(0,-this.side*turn-.09)*guided*(1+1.31*close)
         const cost=loss*.46+future*.32+hidden*7.9+turn*turn*1.35+(turn-this.swing)**2*(2.7-2.54*ending)
         if(cost<lowest){lowest=cost;best=turn}
       }
@@ -160,13 +164,63 @@ export class FollowCamera {
     const turn=this.ready?damp(this.swing,best,12,dt):best
     this.swing+=clamp(turn-this.swing,-2.36*dt,2.36*dt)
     if(!this.ready)this.swing=best
-    const yaw=desired+this.swing
-    const safe=span(yaw)
+    this.followYaw=desired
+    const reset=!this.ready||this.reframe
+    const target=desired+this.swing
+    const pan=5.6*dt
+    let yaw=reset?target:this.angle+clamp(delta(this.angle,target),-pan,pan)
+    let safe=span(yaw)
     const future=forward?Math.min(span(yaw,true,forward)+1.08,span(yaw,true,forward*.45)+.41):length
     const soft=Math.max(.56,Math.min(span(yaw,true),future))
     const limit=mix(Math.min(length,soft),safe,ending)
-    const smoothed=damp(this.distance,limit,limit<this.distance?13:4.9,dt)
-    this.distance=this.ready&&!this.reframe?Math.min(safe,smoothed):safe
+    const restricted=smooth(.14,.28,-this.side*this.swing)*guided*close
+    const smoothed=damp(this.distance,limit,limit<this.distance?13:4.9*(1-.82*restricted),dt)
+    if(reset){this.distance=safe;return yaw}
+    // A tangent sightline can become obstructed between adjacent frames.
+    // First limit travel along the arm. For low rocks and young spruce the
+    // eye can pass above them (the height check in moveCamera still applies).
+    // For tall obstacles search the angular interval swept in this frame.
+    // If trapped, the near face of the trunk still takes precedence.
+    const velocity=w.speed*h.timeScale
+    const speed=6.75+.39*velocity
+    const floor=this.distance-speed*dt
+    let goal=Math.min(safe,smoothed)
+    // At a gallop the trunk just beside the muzzle can be directly
+    // behind the wolf in half a second. Start closing in while there
+    // is still room to move, before the next change of shoulder.
+    const stop=h.finishTime<brakeTime?h.contact?.stop:undefined
+    if(obstacles.length&&(forward>.03||stop)){
+      const look=stop?dist(w,stop):Math.min(3.2,velocity*.56)
+      const direction=stop?bearing(w,stop):w.yaw
+      for(let j=1;j<=6;j++){
+        // Sample more densely near the moving wolf. Once the paws touch
+        // down, the remaining travel follows the fixed braking curve.
+        const t=j/6
+        const ahead=look*(stop?brakeProgress(t):t*t)
+        const reach=span(yaw,false,ahead,true,direction)
+        if(reach>=length)continue
+        const seconds=stop?(brakeTime-h.finishTime)*t:ahead/velocity
+        goal=Math.min(goal,Math.max(.22,reach)+seconds*speed*.42)
+      }
+    }
+    if(safe<floor)safe=span(yaw,false,0,true)
+    if(safe<floor){
+      const arc=delta(this.angle,yaw)
+      const search=(turn:number)=>{
+        const cur=this.angle+turn
+        const reach=span(cur,false,0,true)
+        if(reach>safe){safe=reach;yaw=cur}
+      }
+      for(let j=1;j<=6&&safe<floor;j++)search(arc*(1-j/6))
+      if(safe<floor){
+        const sign=Math.sign(arc)||1
+        for(let j=1;j<=6&&safe<floor;j++){
+          search(-sign*pan*j/6)
+          if(safe<floor)search(sign*pan*j/6)
+        }
+      }
+    }
+    this.distance=Math.min(safe,clamp(goal,floor,this.distance+speed*dt))
     return yaw
   }
   moveCamera(h:Hunt,dt:number){
@@ -195,8 +249,19 @@ export class FollowCamera {
     const desired=mix(base,opening*sceneSide*(1-.53*narrow),this.pursuit)
     this.shoulder=this.ready?damp(this.shoulder,desired,h.lunge?12:7.6,dt):desired
     const look=w.yaw + (this.orbit+this.shoulder)*(1-end)+(this.endAngle??1.38)*end
-    const previous=this.angle-this.swing
-    const desiredYaw=this.ready?previous+delta(previous,look)*(1-Math.exp(-dt*mix(9,5.6,turning))):look
+    const previous=this.followYaw
+    let desiredYaw=this.ready?previous+delta(previous,look)*(1-Math.exp(-dt*mix(9,5.6,turning))):look
+    // A turn towards this shoulder can put the target right behind
+    // the muzzle. Keep a little horizontal separation along the sightline.
+    const extra=this.retain>0||h.contact?0:pursuit*smooth(5.36,4.2,h.gap)*smooth(1.04,1.95,h.gap)
+    if(extra>0){
+      const offsetAngle=sceneSide*delta(w.yaw,bearing(w,h.quarry))
+      const minimum=.14+.46/Math.max(1.65,h.gap-.46)+1.7*offsetAngle
+      const deficit=minimum-sceneSide*delta(w.yaw,desiredYaw)
+      const nudge=clamp(deficit,0,.16)*extra*(1-smooth(.03,.29,Math.abs(this.orbit)))*aim
+      const remaining=Math.max(0,dt*1.41-sceneSide*delta(previous,desiredYaw))
+      if(this.ready)desiredYaw+=sceneSide*clamp(damp(0,nudge,54,dt),0,remaining)
+    }
     // Reserve room for the paws above the guidance bar even at full stride.
     const guided=h.difficulty==='easy'?(1-end):0
     const distance=3.05+sprint*.69+end*1.09+this.zoom*(1-end)+narrow*(.59+end*1.06)+guided*.19
