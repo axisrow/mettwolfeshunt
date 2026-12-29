@@ -2,6 +2,13 @@ import {type Signal,type Hunt,type Paw} from './hunt.ts'
 import {binary} from './assets.ts'
 import {type Point, bearing,delta,dist,clamp} from './math.ts'
 
+// Onset in the snow recording, gain correction and duration. Trigger close
+// to the actual transient so the sound lands with the foot rather than after it.
+const footfalls=[
+  [.407,.78,.42],[1.432,.26,.45],[2.263,.72,.48],
+  [3.344,.23,.39],[4.272,1.15,.42],[5.21,.66,.47]
+]
+
 /** One mix per page. Sound is entirely local and only starts after a user gesture. */
 export class FieldAudio {
   ctx?:AudioContext
@@ -53,8 +60,8 @@ export class FieldAudio {
   update(h:Hunt|null){
     if(!this.ctx)return
     const t=this.ctx.currentTime
-    this.wind?.gain.setTargetAtTime(h?.sniff?.16:.34,t,.35)
-    this.pant?.gain.setTargetAtTime(h&&h.phase==='hunt'?.63*(1-h.stamina)+.084*h.wolf.speed/11:0,t,.32)
+    this.wind?.gain.setTargetAtTime(h?.sniff?.16:h?.phase==='hunt'?.47:.36,t,.35)
+    this.pant?.gain.setTargetAtTime(h&&h.phase==='hunt'?.48*(1-h.stamina)+.071*h.wolf.speed/11:0,t,.32)
     if(t>this.lastCall+24){
       this.lastCall=t+Math.random()*14
       this.play('raven',.24,.033,2.38,.9,Math.random()>.5?.77:-.77)
@@ -80,20 +87,24 @@ export class FieldAudio {
   }
   signal(h:Hunt,s:Signal){
     if(s==='sniff')this.play('breath',.31,.84,1.35,.96)
-    if(s==='lunge')this.play('breath',.46,5.7,.79,.77)
-    if(s==='miss')this.play('foley',.58,2.9,.89,.76)
-    if(s==='catch')this.play('breath',.4,6.45,1.39,.75)
-    if(s==='startle')this.play('foley',.38,1.87,1.06,1.21,this.direction(h,h.hare))
+    if(s==='lunge')this.play('breath',.27,5.86,.56,.87)
+    if(s==='miss')this.play('foley',.31,3.3,.65,.76)
+    if(s==='catch'){
+      this.play('breath',.33,6.49,1.36,.79)
+      this.play('foley',.49,2.16,.9,.79)
+    }
+    if(s==='startle')this.play('foley',.26,2.24,.68,1.34,this.direction(h,h.hare))
     if(s==='gasp')this.play('pant',.56,1.8,1.6,.93)
   }
   step(h:Hunt,p:Paw){
     if(p.kind==='wolf'){
       if(h.elapsed-this.lastStep<.118)return
       this.lastStep=h.elapsed
-      this.play('foley',.42+.18*h.gallop,[.21,1.19,2.05,3.01,4.05,5.04][Math.floor(Math.random()*6)],.73,1.07+Math.random()*.34,(p.foot%2-.5)*.49)
+      const [start,gain,duration]=footfalls[Math.floor(Math.random()*footfalls.length)]
+      this.play('foley',(.32+.094*h.gallop)*gain,start,duration,1+Math.random()*.32,(p.foot%2-.5)*.49)
     }else if(h.elapsed-this.lastRustle>.28){
       this.lastRustle=h.elapsed
-      this.play('foley',.36*clamp(1-dist(h.wolf,p)/22),4.09,.61,1.52,this.direction(h,p))
+      this.play('foley',.28*clamp(1-dist(h.wolf,p)/22),4.3,.38,1.52,this.direction(h,p))
     }
   }
   reset(){
