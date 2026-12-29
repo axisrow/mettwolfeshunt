@@ -1,0 +1,74 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import {outcrop} from '../src/granite.ts'
+import {SnowDepth,SnowCells,snowDivisions} from '../src/prints.ts'
+import {snowPatch} from '../src/landscape.ts'
+import {ground,creek} from '../src/terrain.ts'
+
+const paw=(x,z,kind='wolf',foot=0,yaw=0)=>({kind,time:.4,x,z,yaw,foot})
+test('rock variants stay within their collision cylinders on both LODs',()=>{
+  for(let i=0;i<6;i++)for(const low of [true,false]){
+    const g=outcrop(i,low),p=g.attributes.position
+    let r=0,top=0
+    for(let k=0;k<p.count;k++){
+      r=Math.max(r,Math.hypot(p.getX(k),p.getZ(k)))
+      top=Math.max(top,p.getY(k))
+    }
+    assert.ok(r>.8&&r<=1.0001)
+    assert.ok(Math.abs(top-1)<1e-5)
+    assert.ok(g.attributes.normal.array.every(Number.isFinite))
+  }
+})
+test('a canine paw compacts powder, raises a lip and remains anchored as the camera moves',()=>{
+  const depth=new SnowDepth(),p=paw(0,0),trail=[p]
+  assert.equal(depth.update(trail,p),true)
+  assert.equal(depth.update(trail,p),false)
+  const base=depth.sample(0,.021)
+  assert.ok(base<-.03&&base>-.044)
+  assert.ok(depth.sample(.052,.026)>0)
+  assert.equal(depth.sample(.3,.3),0)
+  depth.update(trail,{x:2,z:-1})
+  assert.equal(depth.sample(0,.021),base)
+  assert.equal(depth.sample(-1,1),0)
+  depth.update([],p)
+  assert.equal(depth.sample(0,.021),0)
+})
+test('marks follow foot direction and distinguish the hare’s long hind paws, hooves and hard ice',()=>{
+  const depth=new SnowDepth()
+  const front=paw(0,0,'hare',1)
+  const hind=paw(1,0,'hare',2,Math.PI*.5)
+  const hoof=paw(-1,0,'roe')
+  const rock=paw(creek(0),0)
+  depth.update([front,hind,hoof],front)
+  assert.ok(depth.sample(0,.074)>=0)
+  assert.ok(depth.sample(.93,0)<-.006)
+  assert.ok(depth.sample(-1.025,0)<-.014)
+  assert.ok(depth.sample(-1,.095)>=0)
+  depth.update([rock],rock)
+  assert.equal(depth.marks.length,0)
+  assert.ok(depth.sample(rock.x,.021)>-.018)
+})
+test('snow deformation spans a four-tile intersection and releases all replaced triangles',()=>{
+  const tiles=[],source=[]
+  for(const x of [-15,15])for(const z of [-15,15]){
+    const fine=snowPatch(x,z,snowDivisions)
+    source.push(fine.index.array.slice())
+    tiles.push({pt:{x,z},mesh:new T.Mesh(fine),fine,coarse:fine,light:fine})
+  }
+  const cells=new SnowCells(tiles,new T.MeshBasicMaterial(),new SnowDepth()),p=paw(0,0)
+  cells.update([p],p,'high')
+  const geometry=cells.mesh.geometry
+  assert.equal(geometry.instanceCount,4)
+  for(let i=0;i<4;i++){
+    const attr=geometry.attributes.origin
+    const x=attr.getX(i),z=attr.getY(i)
+    assert.ok(Math.abs(geometry.attributes.elev.getX(i)-ground(x,z))<1e-5)
+    const changed=tiles[i].fine.index.array.filter((v,j)=>v!==source[i][j])
+    assert.equal(changed.length,6)
+  }
+  cells.update([p],p,'low')
+  assert.equal(geometry.instanceCount,0)
+  assert.ok(!cells.mesh.visible)
+  for(let i=0;i<4;i++)assert.deepEqual(tiles[i].fine.index.array,source[i])
+})

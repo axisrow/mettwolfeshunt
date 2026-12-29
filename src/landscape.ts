@@ -1,3 +1,6 @@
+import {snowMaterial,IceView} from './snow.ts'
+import {SnowDepth,SnowCells,snowDivisions,type Tile} from './prints.ts'
+import {type Paw} from './hunt.ts'
 import {graniteMaterial,outcrop} from './granite.ts'
 import {Foliage} from './foliage.ts'
 import {trunk,crown,shrub,farTree,snowSkirt,barkMaterial,deadfall,bare,understory} from './trees.ts'
@@ -129,37 +132,7 @@ function canopy(forest:Forest){
   map.anisotropy=4
   return map
 }
-function snowMaterial(shadow:T.Texture){
-  const mat=new T.MeshPhongMaterial({map:maps.snow,specular:0x151515,shininess:8})
-  mat.onBeforeCompile=s=>{
-    s.uniforms.stampMap={value:shadow}
-    s.vertexShader='attribute float bank; varying float vBank; varying vec2 vTerrain;\n'+s.vertexShader.replace('#include <begin_vertex>',`
-       #include <begin_vertex>
-       vBank=bank;
-       vTerrain=position.xz;
-    `)
-    s.fragmentShader='varying float vBank; varying vec2 vTerrain; uniform sampler2D stampMap;\n'+s.fragmentShader
-    .replace('#include <map_fragment>',`
-      vec3 print=texture2D(stampMap,vTerrain/368.+.5).rgb;
-      float close=1.-smoothstep(7.,23.,length(vViewPosition));
-      vec2 uv=vTerrain*.1667;
-      vec3 grain=texture2D(map,uv).rgb;
-      vec3 coarse=texture2D(map,uv.yx*3.2).rgb;
-      vec3 flakes=mix(grain,coarse,.26*close);
-      float powder=clamp(.18+dot(flakes,vec3(.34,.34,.29)),.49,1.0);
-      vec3 frost=vec3(.365,.515,.66)*(.65+.4*coarse.r)+.12*grain;
-      float blend=smoothstep(-.26,.22,vBank+.68*(grain.r-.65));
-      diffuseColor.rgb=mix(frost,vec3(1.,1.,.992)*powder,blend);
-      diffuseColor.rgb*=mix(vec3(.31,.52,.73), vec3(1.,.963,.86),print.r);
-      diffuseColor.rgb+=step(.9,coarse.r)*.15*close;
-    `).replace('#include <specularmap_fragment>',`
-      float specularStrength = 1.+(1.-blend)*5.;
-    `)
-  }
-  return mat
-}
-
-function snowPatch(x:number,z:number,count:number){
+export function snowPatch(x:number,z:number,count:number){
   // Extend the outer row down so adjacent LODs meet on uneven slopes.
   const step=30/count
   const geo=new T.PlaneGeometry(30+2*step,30+2*step,count+2,count+2)
@@ -196,6 +169,8 @@ function snowPatch(x:number,z:number,count:number){
 
 export class Landscape {
   sky=sky()
+  tracks:SnowCells
+  mirror=new IceView()
   wind=new Foliage()
   subject=this.wind.subject
   prey=this.wind.prey
@@ -204,6 +179,7 @@ export class Landscape {
   detailed:Batch[]=[]
   bushes:Batch[]=[]
   distant:Batch[]=[]
+  reflected:Batch[]=[]
   stones:Batch[]=[]
   trunk:Batch
   skirt:Batch
@@ -225,10 +201,11 @@ export class Landscape {
   settings:Quality
   last=new T.Vector3(0,0,900)
   lastAngle=20
-  terrain:{mesh:T.Mesh,light:T.BufferGeometry,coarse:T.BufferGeometry,fine?:T.BufferGeometry,pt:Point}[]=[]
+  terrain:Tile[]=[]
   constructor(scene:T.Scene,forest:Forest,quality:Quality) {
     this.settings=quality
     this.forest=forest
+    this.sky.layers.enable(1)
     scene.background=new T.Color(0xc3d1db)
     scene.fog=new T.FogExp2(0xb2c5d6,.0145)
     scene.add(this.sky,this.sun,this.sun.target,new T.HemisphereLight(0xd0e1ff,0xa9c6e2,1.71))
@@ -239,7 +216,8 @@ export class Landscape {
     this.sun.shadow.camera.updateProjectionMatrix()
     maps.snow.wrapS=maps.snow.wrapT=maps.bark.wrapS=maps.bark.wrapT=T.RepeatWrapping
     const shade=canopy(forest)
-    const snow=this.fullSnow=snowMaterial(shade)
+    const depth=new SnowDepth()
+    const snow=this.fullSnow=snowMaterial(shade,depth,this.mirror)
     this.basicSnow=new T.MeshBasicMaterial({map:maps.snow,vertexColors:true})
     this.basicSnow.onBeforeCompile=s=>{
       s.uniforms.stampMap={value:shade}
@@ -258,6 +236,8 @@ export class Landscape {
       const light=snowPatch(pt.x,pt.z,9)
       this.terrain.push({mesh,coarse,light,pt})
     }
+    this.tracks=new SnowCells(this.terrain,snowMaterial(shade,depth,this.mirror,true),depth)
+    scene.add(this.tracks.mesh)
     const bark=barkMaterial()
     const spruce=this.wind.layer(maps.spruce,.12,shade,'far')
     const branch=this.wind.layer(maps.branch,.28,shade,'crown')
@@ -280,6 +260,11 @@ export class Landscape {
     for(let i=0;i<3;i++){
       this.detailed.push(new Batch(scene,crown(i),branch,140))
       this.distant.push(new Batch(scene,farTree(i),spruce,700))
+      const reflection=new Batch(scene,farTree(i),new T.MeshBasicMaterial({
+        map:maps.spruce,vertexColors:true,side:T.DoubleSide,alphaTest:.41
+      }),320)
+      reflection.mesh.layers.set(1)
+      this.reflected.push(reflection)
     }
     for(let i=0;i<6;i++){
       this.basicRock.push(outcrop(i,true))
@@ -290,13 +275,13 @@ export class Landscape {
     for(let i=0;i<4;i++){
       this.bushes.push(new Batch(scene,shrub(i),i===2?sapling:brush,760))
     }
-    this.batches=[...this.detailed,...this.distant,...this.bushes,...this.stones,...this.thicket,
+    this.batches=[...this.detailed,...this.distant,...this.reflected,...this.bushes,...this.stones,...this.thicket,
       this.trunk,this.skirt,this.snag,this.dead,this.broken,this.stumpSnow,this.sapling,this.young,this.gravel]
     for(const b of [this.trunk,this.skirt,this.snag,this.dead,this.broken,this.stumpSnow,this.young,this.gravel,...this.stones,...this.thicket]){
       b.mesh.receiveShadow=true
     }
   }
-  update(cam:T.PerspectiveCamera,focus:T.Vector3,angle:number,time:number){
+  update(cam:T.PerspectiveCamera,focus:T.Vector3,angle:number,time:number,trail:Paw[]){
     const low=this.settings==='low',mid=this.settings==='medium'
     this.wind.clock.value=time
     this.subject.set(focus.x,focus.y+.56,focus.z)
@@ -305,7 +290,10 @@ export class Landscape {
     this.sun.position.copy(focus).addScaledVector(sunDir,39)
     this.sun.target.position.copy(focus)
     this.sun.target.updateMatrixWorld()
-    if(this.last.distanceToSquared(cam.position)<.29 && Math.abs(angle-this.lastAngle)<.074)return
+    if(this.last.distanceToSquared(cam.position)<.29 && Math.abs(angle-this.lastAngle)<.074){
+      this.tracks.update(trail,focus,this.settings)
+      return
+    }
     this.last.copy(cam.position)
     this.lastAngle=angle
     for(const b of this.batches)b.mesh.count=0
@@ -315,11 +303,12 @@ export class Landscape {
       if(low){
         p.mesh.geometry=d<32?p.coarse:p.light
       }else if(d<34){
-        if(!p.fine)p.fine=snowPatch(p.pt.x,p.pt.z,84)
+        if(!p.fine)p.fine=snowPatch(p.pt.x,p.pt.z,snowDivisions)
         p.mesh.geometry=p.fine
       }else p.mesh.geometry=p.coarse
       p.mesh.visible=d<(low?80:145)
     }
+    this.tracks.update(trail,focus,this.settings)
     for(let i=0;i<this.stones.length;i++){
       this.stones[i].mesh.material=low?this.basicMat:this.fullMat
       this.stones[i].mesh.geometry=low?this.basicRock[i]:this.fullRock[i]
@@ -338,6 +327,7 @@ export class Landscape {
       const dir=Math.atan2(cx-x,cz-z)
       const bare=p.rot>5.85&&h>6
       const light=.94+.15*Math.cos(p.rot*3)
+      if(!low&&!mid&&!bare&&d<74)this.reflected[type].add(x,y-.19,z,dir,h,h,light*.74)
       if(d<detail+5||bare&&d<60){
         const h0=p.high
         if(bare)this.snag.add(x,y,z,p.rot,h,h,1)

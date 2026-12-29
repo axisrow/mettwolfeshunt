@@ -43,6 +43,13 @@ export class View {
     this.wolf=new Creature()
     this.actors=Object.fromEntries(preyKinds.map(k=>[k,new Creature(k)])) as Record<PreyKind,Creature>
     this.scene.add(this.wolf.group,...preyKinds.map(k=>this.actors[k].group))
+    for(const animal of [this.wolf,...Object.values(this.actors)]){
+      const reflected=new T.SkinnedMesh(animal.basic,animal.fast)
+      reflected.bind(animal.mesh.skeleton,animal.mesh.bindMatrix)
+      reflected.layers.set(1)
+      reflected.frustumCulled=false
+      animal.group.add(reflected)
+    }
     this.quality=quality
     this.adjust(quality)
   }
@@ -55,6 +62,8 @@ export class View {
     this.land.last.z=999
     this.wolf.fur.visible=quality!=='low'
     for(const a of Object.values(this.actors))a.fur.visible=quality==='high'
+    this.sky.tracks.deformed=quality!=='low'
+    this.sky.spray.enabled=quality!=='low'
     this.sky.snow.geometry.setDrawRange(0,quality==='low'?960:quality==='medium'?2100:3300)
     this.resize()
   }
@@ -71,6 +80,7 @@ export class View {
     this.endAngle=undefined
     this.ready=false
     this.sky.breath.fill(0)
+    this.sky.spray.reset()
     this.sky.nextBreath=this.sky.clock+.1
     this.sky.puff.geometry.attributes.position.needsUpdate=true
   }
@@ -180,8 +190,9 @@ export class View {
     const a=h.quarry,spec=fauna[a.kind]
     this.land.prey.set(a.x,ground(a.x,a.z)+a.lift+spec.body*.53,a.z,
       (.34+.73*spec.body)*smooth(12,6,h.gap))
-    this.land.update(this.camera,this.wolf.group.position,this.angle,this.elapsed)
+    this.land.update(this.camera,this.wolf.group.position,this.angle,this.elapsed,h.trail)
     this.sky.update(h,this.wolf,this.actors,dt*h.timeScale,this.canvas.height)
+    this.land.mirror.draw(this.renderer,this.scene,this.camera,this.wolf.group.position,this.land.sky,this.quality==='high')
     this.renderer.render(this.scene,this.camera)
   }
 }

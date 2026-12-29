@@ -305,7 +305,8 @@ async function start(){
     el('#modeLabel').textContent=levelNames[difficulty]+' режим'
     round=h
     h.landed=p=>{
-      view!.sky.paw(p,p.kind==='wolf'?h.wolf.speed:h.animals[p.kind].speed)
+      const body=p.kind==='wolf'?h.wolf:h.animals[p.kind]
+      if(Math.hypot(p.x-h.wolf.x,p.z-h.wolf.z)<22)view!.sky.paw(p,body.speed,body.turn)
       sound.step(h,p)
     }
     h.signal=s=>sound.signal(h,s)

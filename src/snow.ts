@@ -1,0 +1,194 @@
+import * as T from 'three'
+import {extraMap,maps} from './assets.ts'
+import {SnowDepth,cellCode,printCode} from './prints.ts'
+import {creek,ground,ice} from './terrain.ts'
+import {smooth} from './math.ts'
+
+export class IceView {
+  map={value:maps.mountains}
+  transform={value:new T.Matrix4()}
+  strength={value:0}
+  private target=new T.WebGLRenderTarget(640,360,{
+    minFilter:T.LinearMipmapLinearFilter,generateMipmaps:true
+  })
+  private camera=new T.PerspectiveCamera()
+  private normal=new T.Vector3()
+  private direction=new T.Vector3()
+  private anchor=new T.Vector3()
+
+  // Only the sky, low-poly animal skins and distant tree silhouettes
+  // occupy layer one. Never draw the creek into its own reflection.
+  draw(renderer:T.WebGLRenderer,scene:T.Scene,cam:T.PerspectiveCamera,focus:T.Vector3,sky:T.Mesh,high:boolean){
+    const distance=ice(focus.x,focus.z)
+    this.strength.value=high?.91*(1-smooth(5,14,distance)):0
+    if(!this.strength.value)return
+    const direction=cam.getWorldDirection(this.direction)
+    const z=focus.z+direction.z*2.7,x=creek(z)
+    const point=this.anchor.set(x,ground(x,z),z)
+    const normal=this.normal.set(0,1,(ground(x,z-.32)-ground(x,z+.32))/.64).normalize()
+    const eye=this.camera
+    eye.layers.set(1)
+    eye.position.copy(cam.position).sub(point).reflect(normal).add(point)
+    eye.up.set(0,1,0).applyQuaternion(cam.quaternion).reflect(normal)
+    eye.lookAt(direction.reflect(normal).add(eye.position))
+    eye.projectionMatrix.copy(cam.projectionMatrix)
+    eye.projectionMatrixInverse.copy(cam.projectionMatrixInverse)
+    eye.updateMatrixWorld()
+    this.transform.value.multiplyMatrices(eye.projectionMatrix,eye.matrixWorldInverse)
+    const prev=renderer.getRenderTarget()
+    const shadows=renderer.shadowMap.autoUpdate
+    renderer.shadowMap.autoUpdate=false
+    sky.position.copy(eye.position)
+    try{
+      renderer.setRenderTarget(this.target)
+      renderer.render(scene,eye)
+      this.map.value=this.target.texture
+    }finally{
+      renderer.setRenderTarget(prev)
+      renderer.shadowMap.autoUpdate=shadows
+      sky.position.copy(cam.position)
+    }
+  }
+}
+
+// Ice and snow share the valley mesh. The snow on a bank is porous, with
+// a thin fringe of slush. In the clear centre the reflected sky gets
+// brighter at grazing angles and roughness follows the trapped bubbles.
+export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cells=false){
+  const detail=extraMap('ice-hd',maps.snow)
+  const mat=new T.MeshStandardMaterial({map:maps.snow,roughness:.92})
+  mat.customProgramCacheKey=()=>cells?'packed-tracks':'bank-snow'
+  mat.onBeforeCompile=s=>{
+    s.uniforms.stampMap={value:shadow}
+    s.uniforms.printOrigin={value:depth.origin}
+    s.uniforms.depthField={value:depth.texture}
+    s.uniforms.crystal=detail.tex
+    s.uniforms.iceDetail=detail.mix
+    s.uniforms.reflection=mirror.map
+    s.uniforms.iceView=mirror.transform
+    s.uniforms.liveReflection=mirror.strength
+    s.uniforms.hills={value:maps.mountains}
+    const vary='varying float vBank; varying vec3 vTerrain;\n'
+    s.vertexShader=vary+printCode+(cells?cellCode:'attribute float bank;\n')+s.vertexShader
+      .replace('#include <beginnormal_vertex>',`
+        #include <beginnormal_vertex>
+        ${cells?`
+          objectNormal.x=corner(nx);
+          objectNormal.z=corner(nz);
+          objectNormal.y=sqrt(max(.0,1.-dot(objectNormal.xz,objectNormal.xz)));
+        `:''}
+      `)
+      .replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        ${cells?`
+          vBank=corner(bankDepth);
+          transformed.xz+=origin;
+          transformed.y=corner(elev);
+          transformed.y+=heightAt(fieldUV(transformed.xz))*smoothstep(-.21,.17,vBank);
+        `:'vBank=bank;'}
+        vTerrain=transformed;
+      `)
+    s.fragmentShader=vary+printCode+`
+      uniform sampler2D stampMap;
+      uniform sampler2D crystal;
+      uniform sampler2D reflection;
+      uniform sampler2D hills;
+      uniform mat4 iceView;
+      uniform float liveReflection;
+      uniform float iceDetail;
+      float hashSnow(vec2 coord){
+        vec3 p=fract(vec3(coord.xyx)*vec3(.1031,.1030,.0973));
+        p+=dot(p,p.yzx+33.33);
+        return fract((p.x+p.y)*p.z);
+      }
+    `+s.fragmentShader
+    .replace('#include <map_fragment>',`
+      vec2 world=vTerrain.xz;
+      float range=length(vViewPosition);
+      float nearGrain=1.-smoothstep(3.,16.,range);
+      float shelter=texture2D(stampMap,world/368.+.5).r;
+      // Use uncorrelated scales and rotations. Snow grains are smaller
+      // than wind ripples. Both disappear into the distant albedo.
+      mat2 angle=mat2(.844,.536,-.536,.844);
+      vec2 uv=angle*world*.133;
+      float bankTexture=texture2D(map,uv).g;
+      float drifts=texture2D(map,world.yx*vec2(.159,.41)).g;
+      float grain=texture2D(map,angle*uv*4.68).g;
+      float grit=texture2D(map,world*.972).g;
+      float low=.58*bankTexture+.42*drifts;
+      float sand=mix(1.,.798+.286*grain,nearGrain);
+      float snow=clamp(.554+.576*low,.54,1.05)*sand;
+      float border=vBank+.86*(bankTexture-.687)+.46*(grain-.71);
+      float slush=smoothstep(-.42,.09,border);
+      float powder=smoothstep(-.14,.08,border);
+      float glaze=1.-powder;
+      float iceDirt=smoothstep(.72,.93,grain+.095*bankTexture);
+      vec2 sheet=angle*world*.28;
+      vec3 layer=texture2D(crystal,sheet).rgb;
+      vec3 cracks=texture2D(crystal,angle*sheet*.629-.71).rgb;
+      vec3 buried=mix(vec3(.073,.154,.222),(.72*layer+.28*cracks)*2.09,iceDetail);
+      vec3 surface=buried*vec3(.88,1.,1.16)+vec3(.062,.066,.079)*grain;
+      surface+=vec3(.28,.413,.48)*smoothstep(.104,.49,layer.g)*iceDetail;
+      surface=mix(surface,vec3(.43,.58,.698)*snow,.08+.67*slush+.116*iceDirt);
+      vec2 field=fieldUV(world);
+      float relief=heightAt(field);
+      float cavity=smoothstep(.001,.033,-relief);
+      float lip=smoothstep(.0008,.011,relief);
+      diffuseColor.rgb=mix(surface,vec3(.995,1.,1.)*snow,powder);
+      diffuseColor.rgb*=mix(vec3(.36,.546,.773),vec3(1.,.977,.932),shelter);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.417,.568,.69),cavity);
+      diffuseColor.rgb+=lip*vec3(.092,.116,.13);
+      diffuseColor.rgb+=glaze*vec3(.137,.155,.156)*smoothstep(.0005,.012,-relief);
+    `)
+    .replace('#include <roughnessmap_fragment>',`
+      float roughnessFactor=mix(.282+.132*grain+.18*iceDirt+.13*slush,.794+.14*grit,powder);
+    `)
+    .replace('#include <normal_fragment_begin>',`
+      #include <normal_fragment_begin>
+      // Surface gradients are derived in view space from a height in
+      // metres, so a change of camera FOV cannot change a grain's slope.
+      vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+      vec3 lateral=cross(dy,normal),forward=cross(normal,dx);
+      float det=dot(dx,lateral);
+      float ripple=(low*.028+grain*.00235+grit*.00087)*(.27+.73*nearGrain);
+      float h=mix(.0041*drifts+.001*grain,ripple,powder);
+      vec3 slope=sign(det)*(dFdx(h)*lateral+dFdy(h)*forward);
+      normal=normalize(normal-slope/max(abs(det),.0000001));
+      if(abs(relief)>.0001){
+        vec2 tx=vec2(printOrigin.w,0.);
+        float ex=heightAt(field+tx)-heightAt(field-tx);
+        float ez=heightAt(field+tx.yx)-heightAt(field-tx.yx);
+        vec3 grad=mat3(viewMatrix)*vec3(ex,0.,ez);
+        normal=normalize(normal-grad*mix(7.,33.,powder));
+      }
+    `)
+    .replace('#include <opaque_fragment>',`
+      vec3 N=inverseTransformDirection(normal,viewMatrix);
+      vec3 V=normalize(cameraPosition-vTerrain);
+      vec3 R=reflect(-V,N);
+      float sunlight=clamp(shelter*1.41-.34,.0,1.);
+      if(glaze>.001){
+        float fresnel=.124+.87*pow(1.-clamp(dot(N,V),0.,1.),3.8);
+        float a=atan(R.x,-R.z)/4.83322+.7359;
+        vec2 skyUV=vec2(abs(fract(a)*2.-1.),.268+asin(clamp(R.y,-1.,1.))*1.1);
+        vec3 sky=textureLod(hills,skyUV,3.54).rgb;
+        sky=mix(vec3(.318,.484,.644)*(.54+.57*sky.b),sky,.66*(1.-smoothstep(-.98,.11,R.z)));
+        vec4 mirrorCoord=iceView*vec4(vTerrain,1.);
+        vec2 proj=mirrorCoord.xy/max(.01,mirrorCoord.w)*.5+.5+N.xz*.095;
+        vec2 margin=abs(proj-.5);
+        float live=(1.-smoothstep(.43,.5,max(margin.x,margin.y)))*liveReflection;
+        vec3 environment=mix(sky,textureLod(reflection,proj,.85+iceDirt*1.68+slush*.7).rgb,live);
+        float visible=glaze*(1.-.53*slush-.38*iceDirt)*(.56+.44*shelter);
+        outgoingLight-=glaze*totalSpecular*.38;
+        outgoingLight=mix(outgoingLight,environment*vec3(.825,.923,1.),fresnel*visible);
+      }
+      float cell=hashSnow(floor(world*192.37));
+      float flash=pow(max(0.,dot(R,normalize(vec3(.023,.276,-1.)))),12.);
+      float flakes=smoothstep(.995,1.,cell)*(.074+.42*flash)*nearGrain*powder;
+      outgoingLight+=vec3(1.,.948,.851)*flakes*sunlight*(1.-cavity);
+      outgoingLight+=vec3(.015,.028,.049)*(.27+.73*sunlight)*powder*(1.-cavity);
+      #include <opaque_fragment>
+    `)
+  }
+  return mat
+}

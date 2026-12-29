@@ -4,6 +4,7 @@ import {type Point, dist, clamp, random, tau, smooth, offset, delta, bearing} fr
 import {ground,ice} from './terrain.ts'
 import {fauna,type PreyKind,preyKinds} from './fauna.ts'
 import {type Creature} from './animal.ts'
+import {Spray} from './powder.ts'
 
 function stamp(kind:'wolf'|'hoof'|'boar'|'fore'|'hind'|'contact'|'halo'|'steam'){
   const c=document.createElement('canvas')
@@ -64,6 +65,14 @@ class Decal {
     const mat=new T.MeshBasicMaterial({map:stamp(key),color:tint,transparent:true,opacity,depthWrite:false,
       polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
       blending:additive?T.AdditiveBlending:T.NormalBlending})
+    // Let distant tracks disappear into the lit surface instead of
+    // fading their RGB values to solid black. The halo stays additive.
+    if(!additive)mat.onBeforeCompile=s=>{
+      s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`
+        diffuseColor.a*=min(vColor.r,1.);
+        diffuseColor.rgb*=max(vColor.r,1.);
+      `)
+    }
     this.batch=new T.InstancedMesh(geometry,mat,max)
     this.batch.count=0
     this.batch.frustumCulled=false
@@ -94,6 +103,7 @@ class Decal {
   }
 }
 class Tracks {
+  deformed=true
   wolf:Decal
   hoof:Decal
   boar:Decal
@@ -122,14 +132,18 @@ class Tracks {
       if(d>range)continue
       // The trail remains readable in the hoarfrost on frozen stretches.
       const tone=1+.64*smooth(.0,-.35,ice(p.x,p.z))
-      if(p.kind==='wolf')this.wolf.push(p,p.yaw,.166,.201,tone)
-      else {
-        const far=smooth(2,19,d)
-        if(p.kind==='roe')this.hoof.push(p,p.yaw,.109+far*.07,.144+far*.1,tone)
-        else if(p.kind==='boar')this.boar.push(p,p.yaw,.169+far*.06,.186+far*.1,tone)
-        else if(p.kind==='fox')this.wolf.push(p,p.yaw,.108+far*.04,.15+far*.05,tone)
-        else if(p.foot>=2)this.hind.push(p,p.yaw,.164+far*.06,.231+far*.13,tone)
-        else this.fore.push(p,p.yaw,.108+far*.04,.151+far*.1,tone)
+      const far=smooth(2,19,d)
+      const opacity=this.deformed?.49*smooth(5.8,8.5,d)*smooth(20,16,d):1
+      if(opacity>0){
+        const alpha=opacity*tone
+        if(p.kind==='wolf')this.wolf.push(p,p.yaw,.166,.201,alpha)
+        else if(p.kind==='roe')this.hoof.push(p,p.yaw,.109+far*.045,.144+far*.063,alpha)
+        else if(p.kind==='boar')this.boar.push(p,p.yaw,.169+far*.044,.186+far*.065,alpha)
+        else if(p.kind==='fox')this.wolf.push(p,p.yaw,.108+far*.037,.15+far*.05,alpha)
+        else if(p.foot>=2)this.hind.push(p,p.yaw,.148+far*.04,.203+far*.068,alpha)
+        else this.fore.push(p,p.yaw,.101+far*.03,.131+far*.06,alpha)
+      }
+      if(p.kind!=='wolf'){
         if(sense && p.kind===h.sensedKind && p.foot>=2){
           const bright=.7+.23*Math.cos(time*4-d*.62)
           const strength=.28+smooth(100,0,h.elapsed-p.time)*.72
@@ -161,6 +175,7 @@ class Tracks {
 // and wraps out of view, while individual puffs stay where they were emitted.
 export class Weather {
   tracks:Tracks
+  spray:Spray
   snow:T.Points<T.BufferGeometry,T.ShaderMaterial>
   puff:T.Points<T.BufferGeometry,T.ShaderMaterial>
   clock=0
@@ -169,6 +184,7 @@ export class Weather {
   breath:Float32Array
   constructor(scene:T.Scene){
     this.tracks=new Tracks(scene)
+    this.spray=new Spray(scene)
     const rng=random(13371)
     const geo=new T.BufferGeometry()
     const pos=new Float32Array(3300*3)
@@ -252,7 +268,8 @@ export class Weather {
     const attr=this.puff.geometry.attributes.position as T.InterleavedBufferAttribute
     attr.data.needsUpdate=true
   }
-  paw(p:Paw,speed:number){
+  paw(p:Paw,speed:number,turn:number){
+    this.spray.step(p,speed,turn)
     if(speed<2.6||ice(p.x,p.z)<0)return
     const k=p.kind==='wolf'?1:.58
     const y=ground(p.x,p.z)+.05
@@ -263,6 +280,7 @@ export class Weather {
   }
   update(h:Hunt,wolf:Creature,actors:Record<PreyKind,Creature>,dt:number,size:number){
     this.clock+=dt
+    this.spray.update(h,dt,size)
     this.tracks.draw(h,wolf,actors,this.clock)
     for(const o of [this.snow,this.puff]){
       o.material.uniforms.time.value=this.clock
