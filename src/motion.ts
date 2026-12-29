@@ -178,6 +178,10 @@ export class Locomotion {
       p[13]+=.074*impact
       p[18]+=.064*impact
       p[30]-=.034*impact
+      if(contact){
+        const push=smooth(.04,1.35,dist(contact.wolf,contact.stop))
+        p[30]+=.043*push*smooth(.031,.092,h.finishTime)*smooth(.168,.092,h.finishTime)
+      }
       sample(m,'eat',.233+.067*Math.sin(h.finishTime*4.4))
       const chew=Math.sin(h.finishTime*7.3)
       p[3]+=settle*resting[h.target].neck

@@ -25,7 +25,11 @@ const common=`
   vec3 surface(vec2 u){
     return vec3((u-.5)*2.*fov,-1.)*metres(u);
   }
-  vec3 under(vec2 u){return texture2D(beauty,u).rgb;}
+  vec3 under(vec2 u){
+    // A subpixel twig viewed exactly edge-on should never spread a
+    // hot half-float to the surrounding pixels in the final focus pass.
+    return clamp(texture2D(beauty,u).rgb,vec3(.0),vec3(3.9));
+  }
   float noise(vec2 p){
     return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));
   }

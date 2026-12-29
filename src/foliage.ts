@@ -34,7 +34,7 @@ export class Foliage {
     m.customProgramCacheKey=()=>'winter-'+role
     m.onBeforeCompile=s=>{
       Object.assign(s.uniforms,this.uniforms(),{treeShade:{value:shadow}})
-      const decl='varying float vRange; varying vec3 vWorld; varying vec3 vRel; varying float vFade;\n'
+      const decl='centroid varying float vRange; centroid varying vec3 vWorld; centroid varying vec3 vRel; centroid varying float vFade;\n'
       s.vertexShader=decl+plantWind+s.vertexShader
       .replace('#include <begin_vertex>',`
         #include <begin_vertex>
@@ -66,16 +66,26 @@ export class Foliage {
         vRel=position;
       `)
       s.fragmentShader=decl+'uniform sampler2D treeShade; uniform vec3 subject; uniform vec4 prey;\n'+s.fragmentShader
+        .replace('#include <color_fragment>',`
+          #include <color_fragment>
+          // A needle viewed edge-on may cover an MSAA subsample but not
+          // the centre. Bound interpolated tint before lighting.
+          diffuseColor.rgb=clamp(diffuseColor.rgb,vec3(0.),vec3(1.48));
+        `)
         .replace('#include <alphatest_fragment>',`
           #include <alphatest_fragment>
-          float coverage=vFade;
+          float coverage=clamp(vFade,0.,1.);
           ${role!=='far'?`
             if(vRange<6.9 || (prey.w>0. && vRange<17.)){
               vec3 ray=subject-cameraPosition;
               vec3 here=vWorld-cameraPosition;
               float p=clamp(dot(here,ray)/max(.01,dot(ray,ray)),0.,1.);
               float radial=length(here-p*ray);
-              float cover=smoothstep(.40+.34*p,.84+.57*p,radial)*smoothstep(.42,1.26,vRange);
+              // A long, snow-loaded bough can cross the lens before its
+              // root is even in frame. Clear the tips before they fill a
+              // corner of the picture. Keep the low understory closer.
+              float cover=smoothstep(.40+.34*p,.84+.57*p,radial)
+                *smoothstep(${role==='crown'?'1.46,2.24':'.42,1.26'},vRange);
               if(prey.w>0.){
                 vec3 sight=prey.xyz-cameraPosition;
                 float t=clamp(dot(here,sight)/max(.01,dot(sight,sight)),0.,1.);
@@ -114,6 +124,7 @@ export class Foliage {
           normal=normalize(normal*.16+mat3(viewMatrix)*spray);
         `).replace('#include <opaque_fragment>',`
           outgoingLight+=diffuseColor.rgb*(vec3(.108,.131,.15)+vec3(.284,.18,.081)*sun);
+          outgoingLight=clamp(outgoingLight,vec3(.002),vec3(1.42));
           #include <opaque_fragment>
         `)
       }

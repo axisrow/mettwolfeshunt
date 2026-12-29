@@ -53,9 +53,9 @@ function stick(data:Data,a:XYZ,b:XYZ,base:number,tip:number,col:XYZ,segments=4,r
     data.idx.push(k,k+i+1,k+i)
   }
 }
-export function trunk(broken=false,young=false){
+export function trunk(broken=false,young=false,variant=0){
   const data=blank()
-  const rnd=random(448)
+  const rnd=random(448+variant*239)
   const rings=broken?[[0,1.14],[.28,.88],[.74,.61],[.82,.59],[.83,.43],[.78,0]]:
     [[-.04,.029],[.016,.023],[.042,.018],[.078,.0156],[.164,.0135],[.31,.012],[.64,.008],[.955,.001]]
   const section=broken?17:young?7:15
@@ -71,14 +71,33 @@ export function trunk(broken=false,young=false){
     if(i===section||j===rings.length-1)continue
     join(data,0,j,i,section)
   }
-  if(!broken&&!young)for(let j=0;j<21;j++){
-    const a=j*2.39
-    const y=.09+j*.018+rnd()*.05
-    const len=.02+.072*rnd()**2
-    const tip:XYZ=[Math.cos(a)*len,y+len*(rnd()-.58),Math.sin(a)*len]
-    stick(data,[-y*y*.011,y,0],tip,.003+rnd()*.002,.0012,[.91,.86,.81])
-    if(len>.044)stick(data,[tip[0]*.63,mix(y,tip[1],.63),tip[2]*.63],
-      [tip[0]*.78-.013,tip[1]+.016,tip[2]*.88],.0018,.00038,[.64,.69,.74])
+  // Old lower whorls lose most of their sprays. Alternate short broken
+  // knots and the occasional intact, sagging limb with a terminal fork.
+  if(!broken&&!young)for(let j=0;j<17;j++){
+    const a=j*2.39+.65*rnd()
+    const y=.093+j*.018+rnd()*.058
+    const len=.018+.072*rnd()**2
+    const x=Math.cos(a),z=Math.sin(a)
+    const rise=len*(rnd()-.69)*.81
+    const base:XYZ=[-y*y*.011,y,0]
+    const thick=.0016+.0017*rnd()
+    const col:XYZ=[.81,.735,.64]
+    if(len<.038){
+      stick(data,base,[x*len,y+rise,z*len],thick,.00119,col)
+      continue
+    }
+    const side=len*.28*(rnd()-.5)
+    const mid:XYZ=[x*len*.52,y+rise*.49-len*.095,z*len*.52]
+    const tip:XYZ=[x*len-z*side,y+rise,z*len+x*side]
+    stick(data,base,mid,thick,.00164,col)
+    stick(data,mid,tip,.00164,.00042,col)
+    for(let k=0;k<3;k++){
+      const t=rnd()*.84
+      const from:XYZ=[mix(mid[0],tip[0],t),mix(mid[1],tip[1],t),mix(mid[2],tip[2],t)]
+      const u=len*(.12+.27*rnd()),v=(k%2?1:-1)*u*rnd()
+      const to:XYZ=[from[0]+x*u-z*v,from[1]+(rnd()-.64)*u,from[2]+z*u+x*v]
+      stick(data,from,to,.00091,.00022,col,3)
+    }
   }
   return geometry(data)
 }
@@ -104,17 +123,20 @@ export function snowSkirt(){
 export function barkMaterial(){
   const mat=new T.MeshStandardMaterial({map:maps.bark,bumpMap:maps.bark,bumpScale:.009,roughness:.92,vertexColors:true})
   mat.onBeforeCompile=s=>{
-    s.vertexShader='varying vec3 localBark;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+    s.vertexShader='centroid varying vec3 localBark;\n'+s.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       localBark=position;
     `)
-    s.fragmentShader='varying vec3 localBark;\n'+s.fragmentShader.replace('#include <map_fragment>',`
+    s.fragmentShader='centroid varying vec3 localBark;\n'+s.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       float crag=texture2D(map,vMapUv*1.71+vec2(.21,.368)).g;
       float dust=smoothstep(.096,.218,crag+diffuseColor.g*.36);
       float side=smoothstep(-.018,.021,localBark.x);
       float foot=1.-smoothstep(.0,.11,localBark.y);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.69,.792,.9),dust*(.055+.42*side+.57*foot));
+    `).replace('#include <opaque_fragment>',`
+      outgoingLight=clamp(outgoingLight,vec3(.003),vec3(1.26));
+      #include <opaque_fragment>
     `)
   }
   return mat
@@ -328,14 +350,20 @@ export function bare(){
     const h=.14+.74*v
     const reach=(.047+.079*rnd())*(1.-v*.73)
     const from:XYZ=[-.011*h*h,h,0]
-    const end:XYZ=[from[0]+x*reach,h+reach*(rnd()-.58),z*reach]
-    stick(g,from,end,.0047-.003*v,.0007,[1.34,1.14,.91],4)
+    const end:XYZ=[from[0]+x*reach,h+reach*(rnd()-.63),z*reach]
+    const mid:XYZ=[from[0]+x*reach*.43,h+(end[1]-h)*.43-reach*.096,z*reach*.43]
+    const color:XYZ=[1.11,1.04,.92]
+    stick(g,from,mid,.0034-.002*v,.00168-.00075*v,color,4)
+    stick(g,mid,end,.00168-.00075*v,.00046,color,4)
     for(let f=0;f<3;f++){
-      const t=rnd()*.34+.39
-      const start:XYZ=[mix(from[0],end[0],t),mix(from[1],end[1],t),mix(from[2],end[2],t)]
-      const side=rnd()*.09-.045
-      const pt:XYZ=[start[0]+x*.03+z*side,start[1]-.034+rnd()*.061,start[2]+z*.03-x*side]
-      stick(g,start,pt,.0018,.00038,[1.39,1.26,.98],3)
+      const t=rnd()*.89
+      const start:XYZ=[mix(mid[0],end[0],t),mix(mid[1],end[1],t),mix(mid[2],end[2],t)]
+      const side=(rnd()-.5)*reach*.64
+      const u=reach*(.15+.16*rnd())
+      const pt:XYZ=[start[0]+x*u+z*side,start[1]+(rnd()-.62)*u,start[2]+z*u-x*side]
+      stick(g,start,pt,.00108,.00024,color,3)
+      const split:XYZ=[pt[0]+x*u*.46-z*side*.4,pt[1]-.009*rnd(),pt[2]+z*u*.46+x*side*.4]
+      stick(g,pt,split,.00047,.00017,color,3)
     }
   }
   return geometry(g)

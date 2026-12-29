@@ -8,6 +8,7 @@ import {Landscape,type Quality} from './landscape.ts'
 import {Creature} from './animal.ts'
 import {Weather} from './effects.ts'
 import {Optics} from './optics.ts'
+import {PlantedMarks} from './prints.ts'
 
 import {FollowCamera} from './camera.ts'
 
@@ -22,6 +23,7 @@ export class View extends FollowCamera {
   elapsed=0
   quality:Quality
   private lens?:Optics
+  private marks=new PlantedMarks()
   cpu=false
   constructor(canvas:HTMLCanvasElement,forest:Forest,quality:Quality){
     super()
@@ -79,6 +81,7 @@ export class View extends FollowCamera {
     this.elapsed=0
     this.sky.breath.fill(0)
     this.sky.spray.reset()
+    this.marks.reset()
     this.sky.nextBreath=this.sky.clock+.1
     this.sky.puff.geometry.attributes.position.needsUpdate=true
   }
@@ -103,8 +106,9 @@ export class View extends FollowCamera {
     const a=h.quarry,spec=fauna[a.kind]
     this.land.prey.set(a.x,ground(a.x,a.z)+a.lift+spec.body*.53,a.z,
       (.34+.73*spec.body)*smooth(12,6,h.gap))
-    this.land.update(this.camera,this.wolf.group.position,this.angle,this.elapsed,h.trail)
-    this.sky.update(h,this.wolf,this.actors,dt*h.timeScale,this.canvas.height)
+    const trail=this.marks.update(h,this.wolf)
+    this.land.update(this.camera,this.wolf.group.position,this.angle,this.elapsed,trail)
+    this.sky.update(h,this.wolf,this.actors,dt*h.timeScale,this.canvas.height,trail)
     this.land.mirror.draw(this.renderer,this.scene,this.camera,this.wolf.group.position,this.land.sky,this.quality==='high')
     if(this.lens)this.lens.render(this.renderer,this.scene,this.camera,this.land.daylight,this.distance+.22,smooth(.3,2.6,h.finishTime))
     else this.renderer.render(this.scene,this.camera)

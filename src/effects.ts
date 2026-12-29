@@ -122,12 +122,12 @@ class Tracks {
     this.contact=new Decal(scene,'contact',28,.58,0x1d324b)
     this.all=[this.wolf,this.hoof,this.boar,this.fore,this.hind,this.glow,this.contact]
   }
-  draw(h:Hunt,wolf:Creature,actors:Record<PreyKind,Creature>,time:number){
+  draw(h:Hunt,wolf:Creature,actors:Record<PreyKind,Creature>,time:number,trail:Paw[]){
     for(const d of this.all)d.batch.count=0
     const sense=smooth(.03,.44,h.sniff)*smooth(3.83,3.38,h.sniff)
     const range=sense?36:20
-    for(let i=h.trail.length-1;i>=0;i--){
-      const p=h.trail[i]
+    for(let i=trail.length-1;i>=0;i--){
+      const p=trail[i]
       const d=dist(p,h.wolf)
       if(d>range)continue
       // The trail remains readable in the hoarfrost on frozen stretches.
@@ -282,10 +282,10 @@ export class Weather {
       this.emit(p.x,y,p.z,-Math.sin(a)*k*(1.1+Math.random()),k*Math.random()*.73,Math.cos(a)*k*1.1,.48,k*(.17+.12*Math.random()))
     }
   }
-  update(h:Hunt,wolf:Creature,actors:Record<PreyKind,Creature>,dt:number,size:number){
+  update(h:Hunt,wolf:Creature,actors:Record<PreyKind,Creature>,dt:number,size:number,trail:Paw[]){
     this.clock+=dt
     this.spray.update(h,dt,size)
-    this.tracks.draw(h,wolf,actors,this.clock)
+    this.tracks.draw(h,wolf,actors,this.clock,trail)
     for(const o of [this.snow,this.puff]){
       o.material.uniforms.time.value=this.clock
       o.material.uniforms.screenY.value=size

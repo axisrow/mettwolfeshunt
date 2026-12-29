@@ -4,9 +4,10 @@ import * as T from 'three'
 import '../tools/actors.mjs'
 import {species,preyKinds,strides,fauna} from '../src/fauna.ts'
 import {Creature} from '../src/animal.ts'
+import {PlantedMarks,SnowDepth} from '../src/prints.ts'
 import {Hunt,neutral,strideTime} from '../src/hunt.ts'
 import {Forest,ground} from '../src/terrain.ts'
-import {offset} from '../src/math.ts'
+import {offset,dist} from '../src/math.ts'
 import {parent} from '../src/motion.ts'
 import {sampleAction,actionsFor} from '../art/clips.ts'
 
@@ -17,6 +18,111 @@ const paws=[15,20,24,28]
 const names=[...Object.keys(strides),'lunge','sit','feed','stand','transition','brake']
 const actorFor=name=>name==='bound'||name==='sit'?hare:actors[name]||wolf
 const stepSinceTouch=(phase,spec,i)=>(phase+3-spec.strike[i])%1
+
+test('idle stance is staggered, with all four paws planted while the wolf breathes',()=>{
+  const h=new Hunt(forest,9,'easy')
+  const foot=new T.Vector3()
+  for(const z of [58,53.8,49.6]){
+    h.wolf.z=z
+    wolf.animate(h,0)
+    const b=wolf.bones
+    const rest=paws.map(k=>new T.Vector3().setFromMatrixPosition(b[k].matrixWorld))
+    assert.ok(b[20].position.z-b[15].position.z>.09)
+    assert.ok(b[24].position.z-b[28].position.z>.09)
+    for(let i=0;i<120;i++){
+      wolf.animate(h,i/30)
+      for(const [j,k] of paws.entries()){
+        foot.setFromMatrixPosition(b[k].matrixWorld)
+        assert.ok(foot.distanceTo(rest[j])<.003)
+        assert.ok(Math.abs(wolf.clearance(k,false))<.002)
+      }
+    }
+  }
+})
+
+test('opening stance and braking on the bank compress the snow at the actual paw locations',()=>{
+  const marks=new PlantedMarks(),field=new SnowDepth()
+  const h=new Hunt(forest,9,'easy')
+  h.pick('hare',true,false)
+  wolf.animate(h,0)
+  const initial=h.trail.length
+  const seen=marks.update(h,wolf)
+  assert.equal(seen.length,initial+4)
+  assert.equal(marks.update(h,wolf),seen,'no repeat marks on a stationary frame')
+  assert.equal(h.trail.length,initial,'cosmetic footprints must not trigger simulation events')
+  field.update(seen,h.wolf)
+  for(const p of seen.slice(-4))assert.ok(field.sample(p.x,p.z)<-.015)
+  const track=[]
+  const point=new T.Vector3()
+  for(let i=0;i<465;i++){
+    if(i===397)h.attack()
+    h.step(1/30-1e-9,{...neutral(),up:i>=49&&i<416,left:i>=7&&i<17,right:i>=23&&i<34})
+    wolf.animate(h,h.simTime)
+    const trail=marks.update(h,wolf)
+    if(h.finishTime>.6){
+      for(const [j,id] of paws.entries()){
+        point.setFromMatrixPosition(wolf.bones[id].matrixWorld)
+        const p=trail.findLast(p=>p.kind==='wolf'&&p.foot===j)
+        assert.ok(p&&dist(point,p)<.039,'print displaced on bank at foot '+j)
+      }
+      track.push(trail.length-h.trail.length)
+    }
+  }
+  assert.ok(track.length>12)
+  assert.ok(track.every(n=>n===track[0]))
+  marks.reset()
+  const reset=marks.update(h,wolf)
+  assert.equal(reset.length,h.trail.length+4)
+})
+
+test('braking steps keep the elbow and hock on their own side of the leg and toes above the surface',t=>{
+  const seeds=[0,1,2,3,4,9,12,19,22,23,26,32,37,78,108]
+  const segment=(a,b)=>Math.atan2(a.z-b.z,a.y-b.y)
+  const flex=(a,b,c)=>{
+    const d=segment(b,c)-segment(a,b)
+    return Math.atan2(Math.sin(d),Math.cos(d))*180/Math.PI
+  }
+  let worst=0,stopped=0,recorded=0
+  for(const route of seeds){
+    const h=new Hunt(forest,route||9,'easy')
+    h.pick(route?preyKinds[(route-1)%4]:'hare',true,false)
+    for(let i=0;i<2400&&h.phase==='hunt';i++){
+      if(route?h.canStrike:i===397)h.attack()
+      h.step(1/30-1e-9,route?{...neutral(),up:true}:
+        {...neutral(),up:i>=49&&i<416,left:i>=7&&i<17,right:i>=23&&i<34})
+    }
+    assert.ok(h.contact)
+    const anchors=[]
+    for(let t=0;t<66;t++){
+      wolf.animate(h,h.simTime)
+      const b=wolf.bones.map(b=>b.position)
+      for(const i of [11,16,21,25]){
+        const first=flex(b[i],b[i+1],b[i+2])
+        const second=flex(b[i+1],b[i+2],b[i+3])
+        assert.ok(first> -125&&first<0)
+        assert.ok(second>0&&second<120)
+        if(i<21){
+          const wrist=flex(b[i+2],b[i+3],b[i+4])
+          assert.ok(wrist> -70&&wrist<14)
+        }
+      }
+      for(const id of paws){
+        const clearance=wolf.clearance(id,false)
+        assert.ok(clearance>=-1e-6)
+        const v=new T.Vector3().setFromMatrixPosition(wolf.bones[id].matrixWorld)
+        if(clearance>.009){anchors[id]=null;continue}
+        anchors[id]??=v
+        const slip=dist(v,anchors[id])
+        worst=Math.max(worst,slip)
+        if(!route)recorded=Math.max(recorded,slip)
+        if(h.finishTime>.33)stopped=Math.max(stopped,slip)
+      }
+      h.step(1/120,neutral())
+    }
+  }
+  t.diagnostic(JSON.stringify({routes:seeds.length,worst,stopped,recorded}))
+  assert.ok(worst<.08&&stopped<.025&&recorded<.02)
+})
 
 test('elbows, stifles and hocks keep their bending direction in all 19 actions',()=>{
   const h=new Hunt(forest,5)

@@ -1,12 +1,13 @@
 import * as T from 'three'
 import {binary,maps} from './assets.ts'
-import {type Hunt} from './hunt.ts'
+import {type Hunt,strideTime} from './hunt.ts'
 import {fauna,resting,preyWeight,pivotStride,pivotClock,turnFoot,trackLane,type Species} from './fauna.ts'
 import {Locomotion,parent} from './motion.ts'
 import {smooth,clamp,random,delta,bearing,mix} from './math.ts'
 import {ground} from './terrain.ts'
 import {groom,pelage} from './pelage.ts'
 import {anatomy} from './details.ts'
+import {Braking} from './braking.ts'
 const V=T.Vector3
 
 
@@ -234,6 +235,7 @@ export class Creature {
     }
   }
   motion=new Locomotion()
+  private braking?:Braking
   private plane=new T.Quaternion()
   private ray=new V()
   private target=new V()
@@ -456,6 +458,18 @@ export class Creature {
     // Rotate about the surface at the feet. Offsets and all bone vectors
     // keep their length, including during blends between gaits.
     const settle=feeding?smooth(0,.35,hunt.finishTime):0
+    // At rest the left forepaw is slightly ahead. The right hock rests
+    // under the hip, leaving the other hind leg extended. Adjust whole
+    // joint chains with equal vertical reach, then let plant() refine
+    // contact on the bank. Release the stance on the first weight shift.
+    if(wolf&&!flat&&!feeding){
+      const stance=(1-speed)*smooth(1.59,.05,Math.abs(hunt.pivotSpeed))
+        *smooth(.17,.0,a.lift)*(hunt.lunge?smooth(.14,.0,strideTime-hunt.lunge):1)
+      p[11]-=.036*stance;p[12]+=.08*stance;p[13]+=.105*stance;p[14]+=.106*stance
+      p[17]-=.09*stance;p[18]-=.16*stance;p[19]-=.153*stance
+      p[21]-=.072*stance;p[22]-=.02*stance;p[23]-=.124*stance
+      p[25]+=.214*stance;p[26]+=.09*stance;p[27]+=.106*stance
+    }
     this.breathing.value.set(t,
       mix(Math.sin(t*(hare?4.7:2.9)),Math.cos(a.cycle*Math.PI*2),speed)*(feeding&&!wolf?1-settle:1),
       wolf?hunt.follow:clamp(a.turn*.12,-1,1),speed)
@@ -562,6 +576,10 @@ export class Creature {
       const curve=Math.max(Math.abs(hunt.bend),Math.abs(hunt.follow),Math.abs(a.turn)*.32)
       if(weight>0)this.followTrack(hunt,weight*smooth(.018,.21,curve))
       this.plant(flat,weight?a.legs:undefined,weight)
+    }
+    if(wolf&&feeding&&hunt.contact){
+      this.braking??=new Braking()
+      this.braking.apply(hunt,b,r,this.group,flat,(i,j,x)=>this.lane(i,j,x))
     }
     const blink=feeding&&!wolf?1-.996*settle:1-.92*smooth(.976,.999,Math.cos(t*1.67))
     for(const e of this.eyes){

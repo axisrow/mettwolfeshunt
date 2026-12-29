@@ -1,7 +1,55 @@
 import * as T from 'three'
-import {type Paw} from './hunt.ts'
-import {ice} from './terrain.ts'
-import {type Point,dist,smooth,clamp} from './math.ts'
+import {type Hunt,type Paw} from './hunt.ts'
+import {type Creature} from './animal.ts'
+import {brace} from './braking.ts'
+import {ground,ice} from './terrain.ts'
+import {type Point,dist,smooth,clamp,offset} from './math.ts'
+
+// The simulation records steps from the gait, even on a skipped frame.
+// The opening stance and the last steps after the catch instead depend
+// on the final, slope-corrected skeleton. Keep them out of the hunt's
+// sound, scent, prediction and collision event stream.
+export class PlantedMarks {
+  private last?:Paw
+  private length=0
+  private leave=new Array<Paw|undefined>(4)
+  private bank:Paw[]=[]
+  private combined:Paw[]=[]
+  private position=new T.Vector3()
+  reset(){
+    this.bank=[]
+    this.combined=[]
+    this.length=0
+    this.leave.fill(undefined)
+    this.last=undefined
+  }
+  update(h:Hunt,wolf:Creature){
+    const trail=h.trail,last=trail[trail.length-1]
+    let dirty=last!==this.last||trail.length!==this.length
+    const still=h.wolf.speed<.11&&Math.abs(h.pivotSpeed)<.092
+    if((still||h.missed>0)&&!h.lunge&&h.wolf.lift<.025){
+      for(const [foot,{id,down}] of brace.entries()){
+        if(h.contact&&h.finishTime<down)continue
+        const q=this.position.setFromMatrixPosition(wolf.bones[id].matrixWorld)
+        if(Math.abs(q.y-ground(q.x,q.z)-wolf.rest[id].y)>.014)continue
+        const p=offset(q,h.wolf.yaw,.027)
+        const prev=this.leave[foot]
+        if(prev&&dist(p,prev)<.084)continue
+        const step:Paw={...p,kind:'wolf',yaw:h.wolf.yaw,time:h.elapsed,foot}
+        this.leave[foot]=step
+        this.bank.push(step)
+        if(this.bank.length>128)this.bank.shift()
+        dirty=true
+      }
+    }
+    if(dirty){
+      this.last=last
+      this.length=trail.length
+      this.combined=trail.concat(this.bank)
+    }
+    return this.combined
+  }
+}
 
 // A 1-channel moving height field, anchored on exact multiples of the texel
 // size. Moving the window cannot make an old footprint swim along the trail.
@@ -61,6 +109,7 @@ export class SnowDepth {
   // x,z corner, reciprocal window size and reciprocal sample spacing.
   origin=new T.Vector4(Infinity,Infinity,1/metres,1/dim)
   last?:Paw
+  private previous?:Paw[]
   lastLength=0
   marks:Paw[]=[]
   constructor(){
@@ -71,7 +120,8 @@ export class SnowDepth {
     const o=this.origin
     const x=Math.round(focus.x)-metres/2,z=Math.round(focus.z)-metres/2
     const last=trail[trail.length-1]
-    if(x===o.x&&z===o.y&&this.last===last&&this.lastLength===trail.length)return false
+    if(x===o.x&&z===o.y&&this.previous===trail&&this.last===last&&this.lastLength===trail.length)return false
+    this.previous=trail
     this.last=last
     this.lastLength=trail.length
     o.set(x,z,1/metres,1/dim)

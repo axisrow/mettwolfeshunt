@@ -189,7 +189,7 @@ export class Landscape {
   shadeBoughs:Batch[]=[]
   stones:Batch[]=[]
   farStones:Batch[]=[]
-  trunk:Batch
+  trunks:Batch[]=[]
   skirt:Batch
   thicket:Batch[]=[]
   dead:Batch[]=[]
@@ -260,8 +260,8 @@ export class Landscape {
     this.sapling=new Batch(scene,crown(2,true),twigs,72)
     this.young=new Batch(scene,trunk(false,true),bark,72)
     const rock=this.fullMat=graniteMaterial()
-    this.trunk=new Batch(scene,trunk(),bark,400)
     for(let i=0;i<3;i++){
+      this.trunks.push(new Batch(scene,trunk(false,false,i),bark,170))
       this.detailed.push(new Batch(scene,crown(i),branch,140))
       this.distant.push(new Batch(scene,farTree(i),spruce,700))
       const reflection=new Batch(scene,farTree(i),new T.MeshBasicMaterial({
@@ -293,11 +293,11 @@ export class Landscape {
       this.bushes.push(new Batch(scene,shrub(i),i===2?sapling:brush,760))
     }
     this.batches=[...this.detailed,...this.distant,...this.reflected,...this.shadeTrees,...this.shadeBoughs,...this.bushes,...this.stones,...this.thicket,
-      this.trunk,this.skirt,this.snag,...this.dead,...this.farStones,this.broken,this.stumpSnow,this.sapling,this.young,this.gravel]
-    for(const b of [this.trunk,this.skirt,this.snag,...this.dead,this.broken,this.stumpSnow,this.young,this.gravel,...this.stones,...this.farStones,...this.thicket]){
+      ...this.trunks,this.skirt,this.snag,...this.dead,...this.farStones,this.broken,this.stumpSnow,this.sapling,this.young,this.gravel]
+    for(const b of [...this.trunks,this.skirt,this.snag,...this.dead,this.broken,this.stumpSnow,this.young,this.gravel,...this.stones,...this.farStones,...this.thicket]){
       b.mesh.receiveShadow=true
     }
-    for(const b of [this.trunk,this.broken,...this.dead,this.stumpSnow,this.young,this.gravel,this.sapling,
+    for(const b of [...this.trunks,this.broken,...this.dead,this.stumpSnow,this.young,this.gravel,this.sapling,
       ...this.thicket,...this.bushes,...this.stones,...this.farStones])b.mesh.castShadow=true
     for(const b of [...this.detailed,...this.bushes,this.sapling])b.mesh.receiveShadow=true
   }
@@ -363,7 +363,7 @@ export class Landscape {
         const h0=p.high
         if(bare)this.snag.add(x,y,z,p.rot,h,h,1)
         else this.detailed[type].add(x,y+h*h0,z,p.rot,h,h*(1-h0),light)
-        this.trunk.add(x,y-.22,z,p.rot,h,h+.2,1.14)
+        this.trunks[type].add(x,y-.22,z,p.rot,h,h+.2,1.14)
       }
       if(!bare && d>detail-5)this.distant[type].add(x,y-.19,z,dir,h,h,light)
       if(d>radius)continue
