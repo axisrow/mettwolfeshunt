@@ -1,6 +1,6 @@
 import {type Quality} from './landscape.ts'
 import type {Hunt,View,Forest} from './engine.ts'
-import {prepareGame,prefetch} from './loading.ts'
+import {prepareGame,prefetch,streamSurfaces} from './loading.ts'
 import {FieldAudio} from './audio.ts'
 import {random,clamp,tau,bearing,delta} from './math.ts'
 import {levelNames,preyKinds,fauna,type Difficulty,type PreyKind} from './fauna.ts'
@@ -94,6 +94,7 @@ option.onchange=()=>{
   chosenQuality=option.value!=='auto'
   quality=chosenQuality?option.value as Quality:view?.cpu?'low':defaultQuality
   view?.adjust(quality)
+  if(view&&quality!=='low')streamSurfaces()
   save()
 }
 function ui(){
@@ -298,6 +299,7 @@ async function start(){
       await paint()
     }else await paint()
     if(contextLost)return
+    if(quality!=='low')streamSurfaces()
     const h=new engine.Hunt(forest,seed,difficulty)
     if(preference!=='auto')h.pick(preference,true,false)
     el('#modeLabel').textContent=levelNames[difficulty]+' режим'

@@ -1,4 +1,4 @@
-import {maps} from './assets.ts'
+import {maps,fadeMaps} from './assets.ts'
 import * as T from 'three'
 import {type Hunt} from './hunt.ts'
 import {preyKinds,type PreyKind,fauna} from './fauna.ts'
@@ -160,6 +160,7 @@ export class View {
     return this.pin.set(a.x,y,a.z).project(this.camera)
   }
   draw(h:Hunt,dt:number){
+    fadeMaps(dt)
     this.elapsed=h.simTime
     this.wolf.animate(h,this.elapsed)
     for(const kind of preyKinds){

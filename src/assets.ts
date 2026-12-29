@@ -1,10 +1,23 @@
-import {Texture, SRGBColorSpace} from 'three'
+import {Texture, SRGBColorSpace,RepeatWrapping} from 'three'
 import {embedded} from './files.ts'
 let buffers:Record<string,ArrayBuffer>={}
 export function binary(key:string){
   return buffers[key]??embedded(key)
 }
 export const maps:Record<string,Texture>={}
+// Material uniforms are shared by all LODs. A missing optional map must
+// never leave a black sampler, nor trigger recompilation on a running hunt.
+const detail=new Map<string,{tex:{value:Texture},mix:{value:number}}>()
+export function extraMap(name:string,base:Texture){
+  if(!detail.has(name))detail.set(name,{tex:{value:maps[name]??base},mix:{value:maps[name]?1:0}})
+  return detail.get(name)!
+}
+export function fadeMaps(dt:number){
+  for(const [name,state] of detail)if(maps[name]&&state.mix.value<1){
+    state.tex.value=maps[name]
+    state.mix.value=Math.min(1,state.mix.value+dt*1.35)
+  }
+}
 export async function prepareMaps(files?:Record<string,ArrayBuffer>,images?:Record<string,HTMLImageElement>){
   if(files)buffers=files
   const keys=Object.keys(images??window.data).filter(k=>k.endsWith('.webp'))
@@ -17,6 +30,7 @@ export async function prepareMaps(files?:Record<string,ArrayBuffer>,images?:Reco
     }
     const texture=new Texture(image)
     texture.colorSpace=SRGBColorSpace
+    if(key.endsWith('-hd.webp'))texture.wrapT=texture.wrapS=RepeatWrapping
     texture.anisotropy=4
     texture.needsUpdate=true
     maps[key.slice(0,-5)]=texture

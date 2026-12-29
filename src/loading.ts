@@ -4,7 +4,8 @@ import type * as Engine from './engine.ts'
 declare const __WEB__:boolean
 
 const manifest=window.gameFiles
-const required=Object.keys(manifest??{}).filter(key=>!key.endsWith('.mp3'))
+const textures=Object.keys(manifest??{}).filter(key=>key.endsWith('-hd.webp'))
+const required=Object.keys(manifest??{}).filter(key=>!key.endsWith('.mp3')&&!textures.includes(key))
 const total=required.reduce((n,key)=>n+manifest![key].bytes,0)
 const received=new Map<string,number>()
 const images:Record<string,HTMLImageElement>={}
@@ -22,6 +23,7 @@ function percent(){
   return total?Math.floor(100*bytes/total):100
 }
 function advance(key:string,bytes:number){
+  if(textures.includes(key))return
   received.set(key,bytes)
   report?.(percent())
 }
@@ -75,6 +77,15 @@ async function prepare(){
   await Promise.all(required.map(once))
   await engine.prepareMaps(files,images)
   return engine
+}
+
+// Keep detailed surface maps off the critical path. A failed transfer
+// falls back to the base material and can be retried on the next hunt.
+export function streamSurfaces(){
+  if(!__WEB__||!engine)return
+  for(const key of textures)void once(key)
+    .then(()=>engine.prepareMaps(undefined,{[key]:images[key]}))
+    .catch(()=>{})
 }
 
 /** Downloads may finish in the menu. WebGL and the game clock wait for Play. */

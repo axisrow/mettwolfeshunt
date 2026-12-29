@@ -15,7 +15,7 @@ for(const kind of species){
   const actor=new Creature(kind)
   const actions=actionsFor(kind)
   const head=actor.bones[4]
-  const face=head.children.map(m=>({
+  const face=head.children.filter(m=>m.geometry?.type==='SphereGeometry').map(m=>({
     color:m.material.color.toArray(),
     scale:m.scale.toArray(),
     offset:m.position.clone().add(actor.rest[4]).toArray()
