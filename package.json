@@ -7,9 +7,12 @@
   "scripts": {
     "build": "tsc --noEmit && node tools/build.mjs",
     "bundle": "node tools/build.mjs",
-    "test": "node --test checks/*.test.mjs",
+    "test": "node --test --test-isolation=none checks/*.test.mjs",
     "preview": "node tools/preview.mjs",
-    "check": "node checks/browser.mjs"
+    "check": "node checks/browser.mjs",
+    "check:motion": "node checks/studio.mjs",
+    "studio": "node tools/studio.mjs",
+    "poses": "node tools/poses.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^6.0.0",

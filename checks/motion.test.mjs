@@ -7,6 +7,7 @@ import {Creature} from '../src/animal.ts'
 import {Hunt,stepPhase,strideLength,strideTime} from '../src/hunt.ts'
 import {Forest,ground} from '../src/terrain.ts'
 import {parent} from '../src/motion.ts'
+import {sampleAction,wolfActions,hareActions} from '../art/clips.ts'
 
 const inputs=['gaits.motion','wolf.skin','hare.skin','wolf-low.skin','hare-low.skin']
 globalThis.window={data:Object.fromEntries(inputs.map(k=>[k,readFileSync('assets/'+k).toString('base64')]))}
@@ -17,6 +18,39 @@ const wolf=new Creature(false)
 const hare=new Creature(true)
 const paws=[15,20,24,28]
 const names=['trot','gallop','bound','lunge','sit','feed','stand','transition','brake']
+
+test('elbows, stifles and hocks keep their bending direction in all nine actions',()=>{
+  const h=new Hunt(forest,5)
+  const segment=(a,b)=>Math.atan2(a.z-b.z,a.y-b.y)
+  const flex=(a,b,c)=>{
+    const diff=segment(b,c)-segment(a,b)
+    return Math.atan2(Math.sin(diff),Math.cos(diff))*180/Math.PI
+  }
+  for(const actor of [wolf,hare]){
+    const clips=actor.hare?hareActions:wolfActions
+    for(const [id,spec] of clips.entries()){
+      for(let f=0;f<=320;f++){
+        sampleAction(h,actor,f/320,id)
+        const p=actor.bones.map(b=>b.position)
+        const label=spec.name+' '+f
+        for(const i of [11,16]){
+          const shoulder=flex(p[i],p[i+1],p[i+2])
+          const elbow=flex(p[i+1],p[i+2],p[i+3])
+          const carpus=flex(p[i+2],p[i+3],p[i+4])
+          assert.ok(shoulder<0&&shoulder> -125,label+' shoulder '+shoulder)
+          assert.ok(elbow>0&&elbow<120,label+' elbow '+elbow)
+          assert.ok(carpus> -70&&carpus<14,label+' wrist '+carpus)
+        }
+        for(const i of [21,25]){
+          const stifle=flex(p[i],p[i+1],p[i+2])
+          const hock=flex(p[i+1],p[i+2],p[i+3])
+          assert.ok(stifle<0&&stifle>(actor.hare?-140:-115),label+' stifle '+stifle)
+          assert.ok(hock>0&&hock<(actor.hare?145:116),label+' hock '+hock)
+        }
+      }
+    }
+  }
+})
 
 test('both levels of detail share the same 29 joints and skin weights are normalized',()=>{
   for(const a of [wolf,hare]){

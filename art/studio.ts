@@ -1,18 +1,24 @@
 import * as T from 'three'
 import {Creature} from '../src/animal.ts'
+import {wolfActions,hareActions,sampleAction} from './clips.ts'
 import {parent} from '../src/motion.ts'
 import {Hunt} from '../src/hunt.ts'
 import {Forest} from '../src/terrain.ts'
 import {binary,prepareMaps} from '../src/assets.ts'
-const byId=id=>document.getElementById(id)
+const byId=(id:string)=>document.getElementById(id)!
 const toggle=byId('play')
-const rate=byId('rate')
-const texture=new T.TextureLoader().load('data:image/png;base64,'+window.data.tex)
+const rate=byId('rate') as HTMLSelectElement
+const compare=byId('action') as HTMLSelectElement
+const pairMap=[[0,0,0],[0,1,1],[0,3,2],[0,4,4],[1,0,0]]
+let paired=false,progression=0
+const rigView={yaw:0,pitch:.076}
+let dirty=true
+const texture=new T.TextureLoader().load('data:image/png;base64,'+window.data.tex,()=>dirty=true)
 texture.colorSpace=T.SRGBColorSpace
-let active=true,showGame=false,showRig=false
+let active=true,showRig=false
 const forest=new Forest()
 const pending=prepareMaps()
-function skeleton(actor){
+function skeleton(actor:Creature){
   const viz=new T.Group()
   const geo=new T.BufferGeometry()
   const pos=new T.BufferAttribute(new Float32Array(2*3*28),3)
@@ -41,12 +47,41 @@ function skeleton(actor){
     }
   }
 }
-function playing(value){
+function playing(value:boolean){
   active=value
+  dirty=true
   toggle.textContent=active?'Пауза':'Смотреть'
 }
-function player(panel,index){
-  const wolf=!index
+function shadows(scene:T.Scene,actor:Creature,wolf:boolean){
+  const bitmap=document.createElement('canvas')
+  bitmap.width=bitmap.height=128
+  const g=bitmap.getContext('2d')!
+  const shade=g.createRadialGradient(64,64,0,64,64,63)
+  shade.addColorStop(0,'rgba(28,52,68,.62)')
+  shade.addColorStop(.4,'rgba(46,70,88,.31)')
+  shade.addColorStop(1,'rgba(62,85,110,0)')
+  g.fillStyle=shade
+  g.fillRect(0,0,128,128)
+  const tex=new T.CanvasTexture(bitmap)
+  const all=[0,15,20,24,28].map(j=>{
+    const obj=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false}))
+    const size=wolf?1:.42
+    obj.rotation.x=-Math.PI*.5
+    obj.scale.set((j?.21:.87)*size,(j?.37:1.75)*size,1)
+    scene.add(obj)
+    return (showGame:boolean)=>{
+      obj.visible=showGame
+      if(!showGame)return
+      const p=actor.bones[j].position
+      const h=(p.y+actor.group.position.y-actor.rest[j].y)/size
+      obj.position.set(j?p.x:0,-.001,j?p.z:0)
+      obj.material.opacity=j?Math.max(0,1-7.5*h):.62
+    }
+  })
+  return (showGame:boolean)=>all.forEach(fn=>fn(showGame))
+}
+function stage(wolf:boolean){
+  let showGame=false
   const raw=binary(wolf?'wolf':'hare')
   const [nv,nt]=new Uint32Array(raw,0,2)
   const indices=new Uint16Array(raw,8,nt*3)
@@ -60,7 +95,7 @@ function player(panel,index){
     for(let i=0;i<nt*9;i++)color[i]=src[Math.floor(i/9)*3+i%3]
     geo.setAttribute('color',new T.BufferAttribute(color,3))
   }else geo.setAttribute('uv',new T.BufferAttribute(new Float32Array(raw,at,nt*6),2))
-  const frames=[]
+  const frames:Array<{n:number,data:Int16Array}>=[]
   let cursor=at+nt*(wolf?12:24)
   while(cursor<raw.byteLength){
     const n=new DataView(raw,cursor,4).getUint32(0,true)
@@ -69,8 +104,6 @@ function player(panel,index){
     frames.push({n,data})
     cursor+=data.byteLength
   }
-  const canvas=panel.querySelector('canvas'),progress=panel.querySelector('input'),choice=panel.querySelector('select'),out=panel.querySelector('output')
-  const view=new T.WebGLRenderer({canvas,antialias:true,alpha:false})
   const scene=new T.Scene()
   const cam=new T.OrthographicCamera(-1,1,1,-1,.1,120)
   const obj=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:wolf,map:wolf?null:texture,roughness:.92}))
@@ -93,80 +126,45 @@ function player(panel,index){
   const hunt=new Hunt(forest,5)
   const actor=new Creature(!wolf)
   const rig=skeleton(actor)
+  const shadow=shadows(scene,actor,wolf)
   const other=wolf?new Creature(true):null
   hunt.wolf.x=hunt.wolf.z=hunt.wolf.yaw=0
   hunt.hare.x=hunt.hare.z=hunt.hare.yaw=0
   scene.add(actor.group)
   if(other)scene.add(other.group)
-  function gamePose(phase:number,action:number){
-    const t=phase*durations[action]
-    const a=wolf?hunt.wolf:hunt.hare
-    a.cycle=phase
-    a.speed=wolf?[11.8,4.25,8,0,0,0,0][action]:action===0?8.7:0
-    hunt.gallop=a.speed>6?1:0
-    hunt.lunge=wolf&&action===2?.39*(1-phase):0
-    hunt.sniff=wolf&&action===3?3.8-t:0
-    hunt.phase=wolf&&action===4?'feeding':'hunt'
-    hunt.finishTime=hunt.phase==='feeding'?.55+t:0
-    hunt.alert=!wolf&&action===1?.5-.5*Math.cos(Math.PI*2*phase):0
-    actor.animate(hunt,t)
-    actor.group.position.set(0,0,0)
-    actor.group.rotation.set(0,0,0)
-    if(other&&action===4){
-      other.animate(hunt,t)
-      other.group.position.y=.075
-    }
-    rig()
-  }
-  const original=choice.innerHTML
-  const alt=wolf?['Галоп','Рысь','Бросок','Чутьё','Кормление','Покой']:['Бег','Настороженность','Покой']
-  const durations=wolf?[3.96/11.8,1.88/4.25,.39,3.8,4.6,3.33]:[1.89/8.7,4.3,5.4]
-  const origin=panel.querySelector('header span')
-  const author=panel.querySelector('a')
-  let t=0,yaw=0,pitch=.076,drag=false
-  function mode(){
-    t=0
-    choice.innerHTML=showGame?alt.map(name=>'<option>'+name+'</option>').join(''):original
-    origin.textContent=wolf?'Волк':showGame?'Заяц-беляк':'Кролик'
-    canvas.setAttribute('aria-label',origin.textContent)
-    author.hidden=showGame
+  const actions=wolf?wolfActions:hareActions
+  const get=(id:number)=>showGame?{n:128,data:null}:frames[id]
+  function mode(game:boolean){
+    showGame=game
     ground.position.y=showGame?-.003:wolf?-.08:-.71
     line.position.y=ground.position.y+(showGame?.001:.01)
     line.scale.setScalar(showGame?(wolf?.37:.031):1)
     actor.group.visible=showGame
     obj.visible=!showGame
   }
-  mode()
-  canvas.onpointerdown=e=>{drag=true;canvas.setPointerCapture(e.pointerId)}
-  canvas.onlostpointercapture=()=>drag=false
-  canvas.onpointermove=e=>{
-    if(drag){
-      yaw+=e.movementX*.012
-      pitch=T.MathUtils.clamp(pitch+e.movementY*.009,.0,1.45)
-    }
-  }
-  progress.oninput=()=>{playing(false);t=Number(progress.value)*get().n}
-  choice.onchange=()=>{t=0;playing(true)}
-  const get=()=>showGame?{n:128,data:null}:frames[choice.selectedIndex]
   const target=new T.Vector3()
-  function render(dt){
-    const {n,data}=get()
-    if(active)t=(t+dt*Number(rate.value)*(showGame?n/durations[choice.selectedIndex]:48))%n
-    if(other)other.group.visible=showGame&&choice.selectedIndex===4
-    if(showGame)gamePose(t/n,choice.selectedIndex)
-    else {
-    const ta=Math.min(n-1,Math.floor(t)),f=t-ta
-    const fac=1/(wolf?7000:1800)
-    for(let i=0;i<indices.length;i++)for(let j=0;j<3;j++){
-      const l=(ta*nv+indices[i])*3+j
-      positions[i*3+j]=((1-f)*data[l]+f*data[l+nv*3])*fac
+  function draw(view:T.WebGLRenderer,action:number,phase:number,yaw:number,pitch:number){
+    const canvas=view.domElement
+    const {n,data}=get(action)
+    const t=phase*n
+    if(other)other.group.visible=showGame&&action===4
+    if(!data){
+      sampleAction(hunt,actor,phase,action,other)
+      rig()
+    }else{
+      const ta=Math.min(n-1,Math.floor(t)),f=t-ta
+      const fac=1/(wolf?7000:1800)
+      for(let i=0;i<indices.length;i++)for(let j=0;j<3;j++){
+        const l=(ta*nv+indices[i])*3+j
+        positions[i*3+j]=((1-f)*data[l]+f*data[l+nv*3])*fac
+      }
+      visible.needsUpdate=true
+      geo.computeVertexNormals()
     }
-    visible.needsUpdate=true
-    geo.computeVertexNormals()
-    }
+    shadow(showGame)
     const w=canvas.clientWidth,h=canvas.clientHeight,pr=Math.min(devicePixelRatio,1.5)
     if(w>0 && (canvas.width!==Math.round(w*pr)||canvas.height!==Math.round(h*pr)))view.setSize(Math.round(w*pr),Math.round(h*pr),false)
-    const jumping=choice.selectedIndex===(wolf?2:1)
+    const jumping=action===(wolf?2:1)
     target.y=wolf?(jumping?1.95:1.38):(jumping?7:5.8)
     const scale=showGame?(wolf?2.36:.992):extent
     if(showGame)target.y=wolf?.523:.218
@@ -177,50 +175,142 @@ function player(panel,index){
     cam.lookAt(target)
     cam.updateProjectionMatrix()
     view.render(scene,cam)
-    progress.value=String(t/n)
-    out.textContent=Math.floor(.001+t*.5)+' / '+n*.5
+
   }
-  return {render,mode,reset(){yaw=0;pitch=.076},step(d){t=(Math.round(t*.5)*2+2*d+get().n)%get().n}}
+  return {draw,mode,counts:(id:number)=>get(id).n/2,actions}
 }
+
+const originals=[
+  {name:'Волк',author:'Quaternius',source:'https://quaternius.com/packs/ultimateanimatedanimals.html'},
+  {name:'Кролик',author:'Čestmír Dammer',source:'https://opengameart.org/content/rabbit-0'}
+]
+function player(panel:HTMLElement,index:number){
+  const canvas=panel.querySelector('canvas')!
+  const progress=panel.querySelector('input')!
+  const choice=panel.querySelector('select')!
+  const out=panel.querySelector('output')!
+  const origin=panel.querySelector('header span')!
+  const author=panel.querySelector('a')!
+  const label=document.createElement('span')
+  label.className='pairTitle'
+  choice.after(label)
+  const options=choice.innerHTML
+  const view=new T.WebGLRenderer({canvas,antialias:true,alpha:false})
+  const stages:ReturnType<typeof stage>[]=[]
+  const camera={yaw:0,pitch:.076}
+  let id=index,phase=0,drag=false,showGame=false
+  const current=()=>stages[id]
+  const action=()=>paired?pairMap[compare.selectedIndex][index+1]:choice.selectedIndex
+  const count=()=>current().counts(action())
+  function mode(game:boolean){
+    id=paired?pairMap[compare.selectedIndex][0]:index
+    stages[id]??=stage(!id)
+    const animal=current()
+    showGame=paired?index===1:game
+    animal.mode(showGame)
+    phase=0
+    choice.hidden=paired
+    choice.innerHTML=showGame?animal.actions.map(a=>'<option>'+a.name+'</option>').join(''):options
+    label.hidden=!paired
+    label.textContent=showGame?'В игре':'Исходник'
+    origin.textContent=id&&showGame?'Заяц-беляк':originals[id].name
+    canvas.setAttribute('aria-label',origin.textContent+' · '+label.textContent)
+    progress.setAttribute('aria-label','Кадр · '+origin.textContent+' · '+label.textContent)
+    choice.setAttribute('aria-label','Движение · '+origin.textContent)
+    author.hidden=showGame
+    author.textContent=originals[id].author
+    author.href=originals[id].source
+  }
+  canvas.onpointerdown=e=>{drag=true;canvas.setPointerCapture(e.pointerId)}
+  canvas.onlostpointercapture=()=>drag=false
+  canvas.onpointermove=e=>{
+    if(!drag)return
+    const v=paired?rigView:camera
+    v.yaw+=e.movementX*.012
+    v.pitch=T.MathUtils.clamp(v.pitch+e.movementY*.009,.0,1.45)
+    dirty=true
+  }
+  progress.oninput=()=>{
+    playing(false)
+    if(paired)progression=Number(progress.value)
+    else phase=Number(progress.value)
+  }
+  choice.onchange=()=>{phase=0;playing(true);choice.blur()}
+  function render(dt:number){
+    const n=count(),key=action()
+    const {yaw,pitch}=paired?rigView:camera
+    if(paired)phase=progression
+    else if(active)phase=(phase+dt*Number(rate.value)*(showGame?1/current().actions[key].seconds:24/n))%1
+    current().draw(view,key,phase,yaw,pitch)
+    progress.value=String(phase)
+    out.textContent=paired?Math.round(100*phase)+' %':Math.floor(.001+phase*n)+' / '+n
+  }
+  return {render,mode,reset(){camera.yaw=0;camera.pitch=.076},
+    step(d:number){
+      const n=count()
+      phase=((Math.round(phase*n)+d+n)%n)/n
+    }}
+}
+
 async function main(){
-await pending
-const players=Array.from(document.querySelectorAll('section'),player)
-function mode(game){
-  showGame=game
-  byId('game').setAttribute('aria-pressed',String(game))
-  byId('original').setAttribute('aria-pressed',String(!game))
-  byId('rig').hidden=!game
-  byId('notes').hidden=game
-  byId('help').hidden=!game
-  players.forEach(p=>p.mode())
-  playing(true)
-}
-mode(location.hash==='#game')
-byId('game').onclick=()=>mode(true)
-byId('original').onclick=()=>mode(false)
-byId('rig').onclick=()=>{
-  showRig=!showRig
-  byId('rig').setAttribute('aria-pressed',String(showRig))
-}
-const step=d=>{playing(false);for(const p of players)p.step(d)}
-byId('reset').onclick=()=>players.forEach(p=>p.reset())
-toggle.onclick=()=>playing(!active)
-byId('next').onclick=()=>step(1)
-byId('prev').onclick=()=>step(-1)
-window.addEventListener('keydown',e=>{
-  if(e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement)return
-  if(e.code==='Space'){e.preventDefault();playing(!active)}
-  if(e.code==='ArrowRight')step(1)
-  if(e.code==='ArrowLeft')step(-1)
-})
-let previous=performance.now()
-function loop(now){
-  const dt=Math.min(.09,(now-previous)/1000)
-  previous=now
-  for(const p of players)p.render(dt)
-  requestAnimationFrame(loop)
-}
-loop(previous)
+  await pending
+  const players=Array.from(document.querySelectorAll('section'),player)
+  function mode(which:string){
+    paired=which==='pair'
+    progression=0
+    for(const id of ['game','original','pair'])byId(id).setAttribute('aria-pressed',String(which===id))
+    byId('rig').hidden=which==='original'
+    byId('notes').hidden=which!=='original'
+    byId('help').hidden=which!=='game'
+    byId('hint').hidden=byId('paired').hidden=!paired
+    players.forEach(p=>p.mode(which==='game'))
+    playing(true)
+  }
+  mode(location.hash==='#game'?'game':location.hash==='#pair'?'pair':'original')
+  for(const id of ['game','original','pair'])byId(id).onclick=()=>mode(id)
+  compare.onchange=()=>{mode('pair');compare.blur()}
+  byId('rig').onclick=()=>{
+    showRig=!showRig
+    dirty=true
+    byId('rig').setAttribute('aria-pressed',String(showRig))
+  }
+  const step=(d:number)=>{
+    playing(false)
+    if(paired)progression=((Math.round(progression*64)+d+64)%64)/64
+    else for(const p of players)p.step(d)
+  }
+  byId('reset').onclick=()=>{
+    players.forEach(p=>p.reset())
+    rigView.yaw=0;rigView.pitch=.076
+    dirty=true
+  }
+  rate.onchange=()=>rate.blur()
+  window.addEventListener('resize',()=>dirty=true)
+  toggle.onclick=()=>playing(!active)
+  byId('next').onclick=()=>step(1)
+  byId('prev').onclick=()=>step(-1)
+  window.addEventListener('keydown',e=>{
+    if(e.target instanceof HTMLSelectElement)return
+    if(e.code==='Space'){e.preventDefault();playing(!active)}
+    if(e.target instanceof HTMLInputElement)return
+    if(e.code==='ArrowRight')step(1)
+    if(e.code==='ArrowLeft')step(-1)
+  })
+  let previous=performance.now()
+  function loop(now:number){
+    const dt=Math.max(0,Math.min(.09,(now-previous)/1000))
+    previous=now
+    if(active||dirty){
+      if(paired&&active){
+        const [id,,action]=pairMap[compare.selectedIndex]
+        const duration=(id?hareActions:wolfActions)[action].seconds
+        progression=(progression+dt*Number(rate.value)/duration)%1
+      }
+      for(const p of players)p.render(dt)
+      dirty=false
+    }
+    requestAnimationFrame(loop)
+  }
+  loop(previous)
 }
 main()
-

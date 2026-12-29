@@ -17,7 +17,7 @@ mkdirSync(out,{recursive:true})
 const quality=process.env.CHECK_QUALITY||'low'
 assert.ok(['low','medium','high','auto'].includes(quality))
 const errors=[], network=[]
-const p=await browser.newPage({viewport:{width:1176,height:690}})
+const p=await browser.newPage({viewport:quality==='high'?{width:896,height:504}:{width:1176,height:690}})
 p.on('pageerror',err=>errors.push(String(err)))
 p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(-800))})
 p.on('request',req=>{if(!req.url().startsWith('data:')&&!req.url().startsWith('blob:'))network.push(req.url())})
@@ -144,7 +144,7 @@ try {
   assert.equal(await content('#finalTitle'),'Время вышло')
   await snap('timeout')
   console.log('Offline menu, settings, movement, sprint, scent, miss, pause, blur and timeout passed.')
-  const seed=7,period=100
+  const seed=7,period=quality==='high'?300:100
   const actions=pursuit(seed,period)
   // The next random draw starts the second round. All following values are
   // restored immediately so this does not change particles or distribution.

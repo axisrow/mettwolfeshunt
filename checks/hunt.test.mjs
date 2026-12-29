@@ -170,6 +170,17 @@ test('whole hunts remain playable across 40 seeds and different step rates',()=>
     assert.ok(h.elapsed<limit)
     assert.ok(h.trail.some(p=>p.kind==='wolf')&&h.trail.some(p=>p.kind==='hare'&&p.time>0))
     assert.ok(h.trail.length<=1300)
+    const clock=h.elapsed
+    const c=h.contact
+    let remaining=dist(h.wolf,c.stop)
+    for(let i=0;i<30;i++){
+      h.step(1/60,neutral())
+      const gap=dist(h.wolf,c.stop)
+      assert.ok(gap<=remaining+1e-8)
+      assert.equal(h.elapsed,clock)
+      remaining=gap
+    }
+    almost(remaining,0)
+    almost(h.gap,.63)
   }
 })
-
