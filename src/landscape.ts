@@ -188,10 +188,11 @@ export class Landscape {
   shadeTrees:Batch[]=[]
   shadeBoughs:Batch[]=[]
   stones:Batch[]=[]
+  farStones:Batch[]=[]
   trunk:Batch
   skirt:Batch
   thicket:Batch[]=[]
-  dead:Batch
+  dead:Batch[]=[]
   snag:Batch
   broken:Batch
   stumpSnow:Batch
@@ -253,11 +254,11 @@ export class Landscape {
     this.skirt=new Batch(scene,skirt,bank,300)
     this.broken=new Batch(scene,trunk(true),bark,94)
     this.stumpSnow=new Batch(scene,skirt,bank,94)
-    this.dead=new Batch(scene,deadfall(),bark,120)
+    for(let i=0;i<3;i++)this.dead.push(new Batch(scene,deadfall(i),bark,65))
     this.snag=new Batch(scene,bare(),bark,90)
     for(let i=0;i<3;i++)this.thicket.push(new Batch(scene,understory(i),stems,550))
-    this.sapling=new Batch(scene,crown(1),twigs,72)
-    this.young=new Batch(scene,trunk(),bark,72)
+    this.sapling=new Batch(scene,crown(2,true),twigs,72)
+    this.young=new Batch(scene,trunk(false,true),bark,72)
     const rock=this.fullMat=graniteMaterial()
     this.trunk=new Batch(scene,trunk(),bark,400)
     for(let i=0;i<3;i++){
@@ -285,18 +286,19 @@ export class Landscape {
       this.basicRock.push(outcrop(i,true))
       this.fullRock.push(outcrop(i))
       this.stones.push(new Batch(scene,this.fullRock[i],rock,220))
+      this.farStones.push(new Batch(scene,this.basicRock[i],rock,220))
     }
     this.gravel=new Batch(scene,this.basicRock[4],rock,362)
     for(let i=0;i<4;i++){
       this.bushes.push(new Batch(scene,shrub(i),i===2?sapling:brush,760))
     }
     this.batches=[...this.detailed,...this.distant,...this.reflected,...this.shadeTrees,...this.shadeBoughs,...this.bushes,...this.stones,...this.thicket,
-      this.trunk,this.skirt,this.snag,this.dead,this.broken,this.stumpSnow,this.sapling,this.young,this.gravel]
-    for(const b of [this.trunk,this.skirt,this.snag,this.dead,this.broken,this.stumpSnow,this.young,this.gravel,...this.stones,...this.thicket]){
+      this.trunk,this.skirt,this.snag,...this.dead,...this.farStones,this.broken,this.stumpSnow,this.sapling,this.young,this.gravel]
+    for(const b of [this.trunk,this.skirt,this.snag,...this.dead,this.broken,this.stumpSnow,this.young,this.gravel,...this.stones,...this.farStones,...this.thicket]){
       b.mesh.receiveShadow=true
     }
-    for(const b of [this.trunk,this.broken,this.dead,this.stumpSnow,this.young,this.gravel,this.sapling,
-      ...this.thicket,...this.bushes,...this.stones])b.mesh.castShadow=true
+    for(const b of [this.trunk,this.broken,...this.dead,this.stumpSnow,this.young,this.gravel,this.sapling,
+      ...this.thicket,...this.bushes,...this.stones,...this.farStones])b.mesh.castShadow=true
     for(const b of [...this.detailed,...this.bushes,this.sapling])b.mesh.receiveShadow=true
   }
   update(cam:T.PerspectiveCamera,focus:T.Vector3,angle:number,time:number,trail:Paw[]){
@@ -329,16 +331,21 @@ export class Landscape {
     }
     const fwd=cam.getWorldDirection(new T.Vector3())
     const cx=cam.position.x,cz=cam.position.z
-    const behind=(x:number,z:number,d:number,r:number)=> (x-cx)*fwd.x+(z-cz)*fwd.z < d*.29-r
+    // Account for vertical pitch and the half-metre interval between
+    // scene updates. Thin grass has a tighter margin than wide crowns.
+    const depth=Math.hypot(fwd.x,fwd.z)
+    const halfAngle=Math.atan(Math.tan(cam.fov*Math.PI/360)*cam.aspect/Math.max(.4,depth))
+    const margin=Math.cos(halfAngle+.205)*depth
+    const behind=(x:number,z:number,d:number,r:number)=> (x-cx)*fwd.x+(z-cz)*fwd.z < d*margin-r
     const length=low?63:mid?109:131
     const detail=this.wind.detail.value=low?9:mid?21:34
-    const radius=low?13:mid?23:34
+    const radius=low?13:mid?19:29
     for(const p of this.forest.trees){
       const {x,z,h,type}=p
       const d=Math.hypot(x-cx,z-cz)
       if(d>length)continue
       const shadow=!low&&d<(mid?43:67)&&Math.abs(cx-x)<(mid?22:36)&&z<cz+(mid?22:37)
-      const visible=!behind(x,z,d,7)
+      const visible=!behind(x,z,d,2.1+h*.24)
       if(!visible&&!shadow)continue
       const y=ground(x,z)
       const dir=Math.atan2(cx-x,cz-z)
@@ -364,13 +371,15 @@ export class Landscape {
       this.skirt.add(x,y,z,p.rot,reach,.56+h*.068,1)
       if(low)continue
       const a=p.rot
-      if(a>3.32||type===1){
+      if((a>4.09||type===1&&a<2.1)&&d<radius-1){
         const rx=1.42*Math.cos(a),rz=-1.42*Math.sin(a)
         const xx=x+rx,zz=z+rz
         // Short pieces of fallen wood are low enough to step across.
         if(ice(xx,zz)>.25){
           const roll=Math.atan2(ground(xx+rx*.5,zz+rz*.5)-ground(xx-rx*.5,zz-rz*.5),1.42)
-          this.dead.add(xx,ground(xx,zz)-.055,zz,a,1.19+h*.067,1.17+h*.064,.86,roll)
+          const variation=.87+.26*Math.sin(a*14.7)
+          this.dead[type].add(xx,ground(xx,zz)-.072,zz,a,(.82+h*.052)*variation,
+            (1.07+h*.052)*variation,1.15,roll)
         }
       }
       for(let j=0;j<3;j++){
@@ -387,7 +396,11 @@ export class Landscape {
       const {x,z,h,r,rot}=p
       const y=ground(x,z)
       const stump=r<.59&&h>r*.94&&i%4===0
-      if(!stump)this.stones[i%6].add(x,y-.025,z,rot,r,h+.025,.98+.11*Math.cos(rot))
+      if(!stump){
+        const detailed=low||d<Math.max(14,32*r)*(mid?.67:1)
+        const batch=detailed?this.stones:this.farStones
+        batch[i%6].add(x,y-.025,z,rot,r,h+.025,.98+.11*Math.cos(rot))
+      }
       else{
         this.broken.add(x,y-.06,z,rot,r,h+.068,1)
         this.stumpSnow.add(x,y+.794*h,z,rot,r*.86,h*1.54,1)
@@ -411,8 +424,8 @@ export class Landscape {
       const shade=.97+.22*Math.sin(rot*5)
       if(i===2){
         if(!low&&d<(mid?12:21)){
-          this.sapling.add(x,y+.083,z,rot,width*1.97,h-.045,shade)
-          this.young.add(x,y-.03,z,rot,width*1.37,h,shade)
+          this.sapling.add(x,y+.116,z,rot,width*1.89,h-.087,shade)
+          this.young.add(x,y-.03,z,rot,width*1.07,h,shade)
         }else this.bushes[i].add(x,y-.057,z,rot,width,h,shade)
       }else if(!low&&d<radius&&(i===0?rot<3.19:rot<5.14)){
         const k=i===0||rot<1.46?0:i===1?1:2

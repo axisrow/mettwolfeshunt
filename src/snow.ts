@@ -102,6 +102,22 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
         p+=dot(p,p.yzx+33.33);
         return fract((p.x+p.y)*p.z);
       }
+      // Narrow pressure fractures and short offshoots seen through the
+      // clear upper sheet. Filter along the screen pixel's footprint.
+      float fissure(vec2 p,float width){
+        float band=floor(p.x*.232+.5);
+        float phase=hashSnow(vec2(band,17.74))*19.;
+        float t=p.y+phase;
+        float bend=.162*abs(sin(t*1.73))+.093*abs(sin(t*2.7+.34))
+                  +.024*abs(sin(t*9.31))+.009*abs(sin(t*25.71));
+        float stem=p.x-band/.232-bend;
+        float decay=smoothstep(.04,.77,.53+.48*sin(phase+p.y*1.128));
+        float start=fract(t*.478)-.38;
+        float twig=abs(stem+start*1.21-.045*abs(sin(t*11.)));
+        float a=1.-smoothstep(.0,width+.013,abs(stem));
+        float b=(1.-smoothstep(.0,width+.008,twig))*smoothstep(-.05,.05,start)*(1.-smoothstep(.1,.34,start));
+        return (a+.6*b)*decay*.015/(width+.007);
+      }
     `+s.fragmentShader
     .replace('#include <map_fragment>',`
       vec2 world=vTerrain.xz;
@@ -119,18 +135,36 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
       float low=.58*bankTexture+.42*drifts;
       float sand=mix(1.,.798+.286*grain,nearGrain);
       float snow=clamp(.474+.548*low,.49,1.01)*sand;
-      float border=vBank+.86*(bankTexture-.687)+.46*(grain-.71);
+      float border=vBank+.86*(bankTexture-.687)+.46*(grain-.71)+.148*(grit-.63);
       float slush=smoothstep(-.42,.09,border);
       float powder=smoothstep(-.14,.08,border);
       float glaze=1.-powder;
       float iceDirt=smoothstep(.72,.93,grain+.095*bankTexture);
-      vec2 sheet=angle*world*.28;
-      vec3 layer=texture2D(crystal,sheet).rgb;
-      vec3 cracks=texture2D(crystal,angle*sheet*.629-.71).rgb;
-      vec3 buried=mix(vec3(.073,.154,.222),(.72*layer+.28*cracks)*2.09,iceDetail);
-      vec3 surface=buried*vec3(.88,1.,1.16)+vec3(.062,.066,.079)*grain;
-      surface+=vec3(.28,.413,.48)*smoothstep(.104,.49,layer.g)*iceDetail;
-      surface=mix(surface,vec3(.43,.58,.698)*snow,.08+.67*slush+.116*iceDirt);
+      vec2 sheet=angle*world*.207;
+      vec2 dx=dFdx(sheet),dy=dFdy(sheet);
+      mat2 split=mat2(.247,.969,-.969,.247);
+      float pixel=max(.0004,.41*length(fwidth(world)));
+      vec3 surface=vec3(0.);
+      float fracture=.0;
+      if(glaze>.0){
+        vec3 layer=textureGrad(crystal,sheet,dx,dy).rgb;
+        vec3 cracks=textureGrad(crystal,split*sheet*.662-.71,split*dx*.662,split*dy*.662).rgb;
+        vec3 buried=mix(vec3(.078,.158,.226),(.79*layer+.21*cracks)*2.31,iceDetail);
+        surface=buried*vec3(.89,1.,1.11)+vec3(.052,.059,.071)*grain;
+        surface+=vec3(.31,.445,.507)*smoothstep(.094,.272,layer.g)*iceDetail;
+        fracture=fissure(angle*world,pixel)+.66*fissure(split*world+.795,pixel);
+        fracture*=1.-smoothstep(8.,23.,range);
+        surface+=fracture*vec3(.319,.418,.476);
+        float frost=smoothstep(.2,.72,slush+.73*(grit-.65));
+        surface=mix(surface,vec3(.488,.615,.732)*snow,.073+.69*frost+.125*iceDirt);
+        // Wind-driven patches of opaque hoarfrost in the lee of each
+        // bank help the ice read as a solid surface at grazing angles.
+        float rime=smoothstep(.648,.861,.29*drifts+.42*bankTexture+.22*grit+.18*slush+.06*grain);
+        float scratch=smoothstep(.071,.174,layer.g+.15*(cracks.g-.052))*iceDetail;
+        surface+=vec3(.125,.138,.152)*scratch;
+        surface=mix(surface,vec3(.79,.866,.924)*snow,rime*.81);
+        iceDirt=clamp(iceDirt+.75*rime+.31*scratch,.0,1.);
+      }
       vec2 field=fieldUV(world);
       float relief=heightAt(field);
       float cavity=smoothstep(.001,.033,-relief);
@@ -142,7 +176,7 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
       diffuseColor.rgb+=glaze*vec3(.137,.155,.156)*smoothstep(.0005,.012,-relief);
     `)
     .replace('#include <roughnessmap_fragment>',`
-      float roughnessFactor=mix(.282+.132*grain+.18*iceDirt+.13*slush,.794+.14*grit,powder);
+      float roughnessFactor=mix(.345+.119*grain+.18*iceDirt+.13*slush,.794+.14*grit,powder);
     `)
     .replace('#include <normal_fragment_begin>',`
       #include <normal_fragment_begin>
@@ -170,7 +204,7 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
       float sunlight=smoothstep(.017,.13,reflectedLight.directDiffuse.r);
       outgoingLight-=totalSpecular*.59*powder;
       if(glaze>.001){
-        float fresnel=.124+.87*pow(1.-clamp(dot(N,V),0.,1.),3.8);
+        float fresnel=.081+.72*pow(1.-clamp(dot(N,V),0.,1.),3.8);
         float a=atan(R.x,-R.z)/4.83322+.7359;
         vec2 skyUV=vec2(abs(fract(a)*2.-1.),.224+asin(clamp(R.y,-1.,1.))*1.1);
         vec3 sky=textureLod(hills,skyUV,3.54).rgb;
@@ -180,8 +214,8 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
         vec2 margin=abs(proj-.5);
         float live=(1.-smoothstep(.43,.5,max(margin.x,margin.y)))*liveReflection;
         vec3 environment=mix(sky,textureLod(reflection,proj,.85+iceDirt*1.68+slush*.7).rgb,live);
-        float visible=glaze*(1.-.53*slush-.38*iceDirt)*(.56+.44*shelter);
-        outgoingLight-=glaze*totalSpecular*.53;
+        float visible=glaze*max(.0,1.-.53*slush-.33*iceDirt-.89*fracture)*(.56+.44*shelter);
+        outgoingLight-=glaze*totalSpecular*.71;
         outgoingLight=mix(outgoingLight,environment*vec3(.825,.923,1.),fresnel*visible);
       }
       float cell=hashSnow(floor(world*192.37));

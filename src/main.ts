@@ -299,7 +299,6 @@ async function start(){
       await paint()
     }else await paint()
     if(contextLost)return
-    if(quality!=='low')streamSurfaces()
     const h=new engine.Hunt(forest,seed,difficulty)
     if(preference!=='auto')h.pick(preference,true,false)
     el('#modeLabel').textContent=levelNames[difficulty]+' режим'
@@ -320,6 +319,9 @@ async function start(){
     firstFrame=true
     ui()
     if(document.hidden||unfocused)pause()
+    // Let shader compilation and the first paint finish before starting
+    // idle-timeout clocks for the optional detail layers.
+    if(quality!=='low')streamSurfaces()
   }catch(e){fail(e)}
 }
 function menu(){

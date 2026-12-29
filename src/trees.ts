@@ -53,12 +53,12 @@ function stick(data:Data,a:XYZ,b:XYZ,base:number,tip:number,col:XYZ,segments=4,r
     data.idx.push(k,k+i+1,k+i)
   }
 }
-export function trunk(broken=false){
+export function trunk(broken=false,young=false){
   const data=blank()
   const rnd=random(448)
   const rings=broken?[[0,1.14],[.28,.88],[.74,.61],[.82,.59],[.83,.43],[.78,0]]:
     [[-.04,.029],[.016,.023],[.042,.018],[.078,.0156],[.164,.0135],[.31,.012],[.64,.008],[.955,.001]]
-  const section=broken?17:15
+  const section=broken?17:young?7:15
   for(const [j,[y,r]] of rings.entries())for(let i=0;i<=section;i++){
     const a=two*i/section
     const radius=r*(1+(.05+.18*smooth(.063,0,y))*Math.sin(5*a+.7)+.043*Math.cos(8*a))
@@ -71,7 +71,7 @@ export function trunk(broken=false){
     if(i===section||j===rings.length-1)continue
     join(data,0,j,i,section)
   }
-  if(!broken)for(let j=0;j<21;j++){
+  if(!broken&&!young)for(let j=0;j<21;j++){
     const a=j*2.39
     const y=.09+j*.018+rnd()*.05
     const len=.02+.072*rnd()**2
@@ -93,8 +93,8 @@ export function snowSkirt(){
     const py=y*(1+1.12*swell+.27*Math.sin(a+.53)+.086*Math.sin(a*8+j*.8))
     const x=radius*Math.cos(a),z=radius*Math.sin(a)
     data.p.push(x,py,z)
-    const ao=mix(.37,1,smooth(.14,.41,r))
-    data.c.push(.91*ao,.962*ao,ao)
+    const ao=mix(.49,1,smooth(.14,.45,r))
+    data.c.push(.92*ao,.957*ao,ao)
     data.uv.push(x*.33,z*.33)
     const k=j*(section+1)+i
     if(i<section&&j<rim.length-1)data.idx.push(k,k+1,k+section+1,k+1,k+section+2,k+section+1)
@@ -119,18 +119,18 @@ export function barkMaterial(){
   }
   return mat
 }
-export function crown(type:number){
+export function crown(type:number,young=false){
   const rnd=random(17*type+137)
   const g=blank()
-  const count=type===1?13:17
+  const count=young?7:type===1?13:17
   for(let j=0;j<count;j++){
     const frac=j/count
     const y=.063+.936*frac
-    const tiers=Math.ceil(8.7-frac*3+2*rnd())
+    const tiers=Math.ceil((young?6.7:8.7)-frac*3+2*rnd())
     for(let i=0;i<tiers;i++){
       const a=i/tiers*tau+j*1.67+rnd()*.43
       const x=Math.cos(a),z=Math.sin(a)
-      const length=(type===1?.168:type===2?.193:.206)*(.45+.56*rnd())*Math.pow(1-frac,.67)
+      const length=(young?.227:type===1?.168:type===2?.193:.206)*(.45+.56*rnd())*Math.pow(1-frac,.67)
       const low=y+(rnd()-.5)*(.088-.067*frac)
       const drop=length*(.14+.59*rnd()-.35*frac**5)
       const dense=type===2||rnd()<(type===1?.39:.67)
@@ -144,19 +144,19 @@ export function crown(type:number){
           const u=l/3
           const t=length*u
           for(const k of sign){
-            const width=k*length*(flat?.195:.214)*(1-.18*u*u)
+            const width=k*length*(young?.35:flat?.195:.214)*(1-.18*u*u)
             const right=flat?width:width*.16
             const dy=flat?width*.18+.004:width
             g.p.push(x*t-z*(right+sway*u*u)-y*y*.011,low+dy-drop*u-Math.sin(u*3.14)*bend,z*t+x*(right+sway*u*u))
             g.uv.push(u,dense?(k<0?.444:.99):(k<0?.012:.422))
-            const c=shade*(.46+.64*u)*(k>0?1:.69)
+            const c=shade*(.52+.64*u)*(k>0?1:.72)*(young?1.26:1.)
             g.c.push(c*.92,c,c*1.15)
           }
         }
       }
       // Separate sprays hang below a main bough, like needles heavy with
       // powder. Attach to the same curved centreline as the top layers.
-      if(frac<.7&&dense&&length>.088){
+      if(!young&&frac<.7&&dense&&length>.088){
         for(const f of sign){
           const at=.34+.31*rnd(),extent=length*(.19+.23*rnd())
           const r0=sway*at*at,l0=length*at,depth=extent*(.39+rnd()*.52)
@@ -223,30 +223,30 @@ export function farTree(type:number){
 export function understory(kind:number){
   const g=blank(),rnd=random(5549+17*kind)
   if(kind===0){
-    for(let i=0;i<37;i++){
+    for(let i=0;i<27;i++){
       const a=i*2.399
       const x=Math.cos(a),z=Math.sin(a)
       const lean=.12+.62*rnd()
-      const origin=lean*rnd()*.41
+      const origin=lean*rnd()*.26
       const tall=(1.34-.82*lean)*(.47+.53*rnd())
       const shade=(.56+.79*rnd())*(.91+.14*lean)
-      strip(g,4)
-      for(let j=0;j<=4;j++){
-        const s=j*.25,y=-.084+tall*s-.64*lean*s*s*s
+      strip(g,3)
+      for(let j=0;j<=3;j++){
+        const s=j/3,y=-.11+tall*s-.51*lean*s*s*s
         const reach=origin+lean*(s*s*.67+s*.22)
         for(const k of sign){
-          const w=(.012-.009*s)*k
+          const w=(.0094-.0079*s)*k
           g.p.push(x*reach-z*w+.14*s*s,y,z*reach+x*w)
           g.uv.push(s,k)
           const b=(.47+.61*s)*shade
           g.c.push(.63*b,.413*b,.198*b)
         }
       }
-      if(tall>.8){
-        const r=origin+.89*lean,y=-.084+tall-lean*.64
+      if(tall>.89){
+        const r=origin+.89*lean,y=-.11+tall-lean*.51
         const tip:XYZ=[x*r+.14,y,z*r]
         const base:XYZ=[tip[0]-.05*x-.04,y-.145+.28*lean,tip[2]-.09*z]
-        stick(g,base,tip,.02,.006,[.77,.61,.41],3)
+        stick(g,base,tip,.015,.003,[.61,.48,.32],3)
       }
     }
   }else{
@@ -288,23 +288,33 @@ export function understory(kind:number){
 
 // Snapped limbs lie mostly buried in drifts. Only the ends, the broken
 // lateral twigs and a narrow strip of bark interrupt the snow surface.
-export function deadfall(){
+export function deadfall(type=0){
   const g=blank()
-  const rnd=random(521)
-  const segments=8
-  const p:XYZ[]=[]
+  const rnd=random(521+type*117)
+  const segments=10
+  let prev:XYZ=[-.47,-.014,0]
+  let last=.05+.011*rnd()
   for(let i=0;i<=segments;i++){
     const u=i/segments
-    p.push([u-.5,.014+.021*Math.sin(u*3.14),.027*Math.sin(u*6)])
-    if(i>0){
-      const r=.055-.005*i
-      stick(g,p[i-1],p[i],r+.005,r,[.69,.67,.67],7,.68)
-      if(i<2)continue
-      const s=i%2===0?1:-1
-      const end:XYZ=[p[i][0]+rnd()*.135,.065+.067*rnd(),p[i][2]+s*(.092+.101*rnd())]
-      stick(g,p[i],end,r*.46,.004,[.66,.63,.61])
-      if(rnd()<.46)stick(g,end,[end[0]+.046,.113,end[2]-.049],.006,.002,[.58,.51,.5],3)
+    const joint:XYZ=[u-.48,.012+.028*Math.sin(u*4.2)+.016*rnd(),.035*Math.sin(u*6)+.02*rnd()]
+    const r=(.044+.012*rnd())*(1.-u*.91)
+    if(i>0)stick(g,prev,joint,last,r,[.79,.74,.72],7,.68)
+    if(i>0&&i<9&&rnd()>.39){
+      const k=rnd()>.5?-1:1
+      const length=.068+.113*rnd()
+      const y=.016+.064*rnd()
+      const mid:XYZ=[joint[0]+length*.43,joint[1]+y*.54,joint[2]+k*length*.39]
+      const end:XYZ=[mid[0]+length*.6,mid[1]+y*.47,mid[2]+k*length*.36]
+      const color:XYZ=[.91,.824,.706]
+      stick(g,joint,mid,r*.31,.0058,color,4)
+      stick(g,mid,end,.0058,.0023,color,4)
+      for(let j=0;j<3;j++){
+        const turn=.072*(rnd()-.61)
+        stick(g,j===2?mid:end,[end[0]+.071*rnd(),end[1]+turn,end[2]+k*(rnd()-.56)*.108],.0029,.00063,color,3)
+      }
     }
+    prev=joint
+    last=r
   }
   return geometry(g)
 }

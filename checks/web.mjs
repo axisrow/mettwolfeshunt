@@ -12,6 +12,8 @@ const manifest=JSON.parse(html.match(/window\.gameFiles=(.*?);\n/)[1])
 const pathFor=key=>manifest[key].url.slice(1)
 const keyFor=new Map(Object.keys(manifest).map(key=>[pathFor(key),key]))
 const required=Object.keys(manifest).filter(key=>!key.endsWith('.mp3')&&!key.endsWith('-hd.webp'))
+const detailed=Object.keys(manifest).filter(key=>key.endsWith('-hd.webp'))
+assert.ok(detailed.length>=3)
 const webSize=Buffer.byteLength(html)
 const total=required.reduce((sum,key)=>sum+manifest[key].bytes,0)
 assert.ok(webSize<80000)
@@ -21,7 +23,7 @@ const out='work/browser'
 mkdirSync(out,{recursive:true})
 const gate=()=>Promise.withResolvers()
 const cover=gate(),engine=gate(),audio=gate(),model=gate(),second=gate()
-const scenario2=gate()
+const scenario2=gate(),surfaces=gate()
 let mode='cold'
 const counts=new Map()
 const requests=[]
@@ -30,6 +32,10 @@ const server=createServer(async(req,res)=>{
   const path=req.url.split('?')[0],key=keyFor.get(path)??path
   counts.set(key,count(key)+1)
   requests.push(req.url)
+  if(mode==='surfaces'&&key===detailed[0]&&count(key)===1){
+    await surfaces.promise
+    return res.writeHead(503).end('offline')
+  }
   if(mode==='cold'){
     if(path.startsWith('/assets/cover-')||path.endsWith('.woff2'))await cover.promise
     if(keyFor.has(path)){
@@ -70,7 +76,7 @@ const issues=[]
 let p
 async function page(){
   const q=await browser.newPage({viewport:{width:1176,height:690}})
-  q.setDefaultTimeout(45000)
+  q.setDefaultTimeout(120000)
   q.on('pageerror',err=>issues.push(err.message))
   q.on('console',msg=>{if(msg.type()==='error'&&!msg.text().includes('Failed to load resource'))issues.push(msg.text().slice(-600))})
   q.on('request',req=>{if(!req.url().startsWith(origin+'/')&&!/^(data:|blob:)/.test(req.url()))issues.push(req.url())})
@@ -113,7 +119,7 @@ const inHunt=async()=>{
   assert.ok(!await vis('#loading'))
   assert.ok((await trace()).first.every(s=>s==='03:00'))
 }
-try{
+async function startupChecks(){
   p=await page()
   const main=await p.goto(origin+'/',{waitUntil:'domcontentloaded'})
   assert.equal(main.status(),200)
@@ -226,12 +232,53 @@ try{
   await p.waitForSelector('#paused',{timeout:85000})
   assert.equal(await text('#time'),'03:00')
   assert.equal(await vis('#hud'),false)
-  assert.ok(required.every(k=>count(k)===1))
+  for(const k of required)assert.equal(count(k),1,k)
   await p.evaluate(()=>window.dispatchEvent(new Event('focus')))
   await p.click('#paused [data-action=resume]')
   await inHunt()
   assert.deepEqual(issues,[])
   console.log('Earliest possible click, focus lost during startup, pause and resume at 03:00 OK.')
+  assert.ok(detailed.every(k=>!count(k)),'No HD files on low quality')
+  await p.close()
+}
+try{
+  if(!process.env.HD_ONLY)await startupChecks()
+  counts.clear()
+  mode='surfaces'
+  p=await page()
+  await p.setViewportSize({width:672,height:378})
+  await p.addInitScript(()=>localStorage.setItem('sled.1',JSON.stringify({quality:'medium',muted:true})))
+  // Software renderers may take longer than the download inactivity limit
+  // to compile their first shaders. Both a timeout and a 503 must recover.
+  const failedSurface=gate()
+  const hdKey=pathFor(detailed[0])
+  p.on('response',resp=>{
+    if(resp.url().endsWith(hdKey)&&resp.status()===503)failedSurface.resolve('503')
+  })
+  p.on('requestfailed',req=>{
+    if(req.url().endsWith(hdKey))failedSurface.resolve('timeout')
+  })
+  await p.goto(origin+'/',{waitUntil:'domcontentloaded'})
+  await start()
+  await inHunt()
+  await p.keyboard.press('Escape')
+  for(const k of detailed)assert.equal(count(k),1,k)
+  assert.equal(await progress(),100)
+  surfaces.resolve()
+  await p.waitForLoadState('networkidle')
+  await p.waitForFunction(n=>performance.getEntriesByType('resource').filter(r=>r.name.includes('-hd-')).length>=n,detailed.length)
+  const timeout=AbortSignal.timeout(10000)
+  const error=await Promise.race([failedSurface.promise,
+    new Promise((_,reject)=>timeout.addEventListener('abort',()=>reject(Error('Expected failed HD request'))))])
+  console.log('Optional layer response',error)
+  assert.equal(await vis('#error'),false)
+  await p.locator('#paused [data-action=restart]').evaluate(e=>e.click())
+  await inHunt()
+  await p.keyboard.press('Escape')
+  assert.equal(count(detailed[0]),2)
+  for(const k of [...required,...detailed.slice(1)])assert.equal(count(k),1,k)
+  assert.deepEqual(issues,[])
+  console.log('Delayed and failed HD maps leave the hunt playable. Only the missing layer is retried.')
 } catch(error){
   if(p&&!p.isClosed()){
     console.error(await trace().catch(()=>null),counts,issues)
@@ -239,7 +286,7 @@ try{
   }
   throw error
 } finally{
-  for(const g of [cover,engine,audio,model,second,scenario2])g.resolve()
+  for(const g of [cover,engine,audio,model,second,scenario2,surfaces])g.resolve()
   await browser.close()
   server.closeAllConnections()
   server.close()

@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict'
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {chromium} from '@playwright/test'
+import {PNG} from 'playwright-core/lib/utilsBundle'
 
 const width=Number(process.env.WIDTH??1920),quality=process.env.CHECK_QUALITY??'high'
 const tag=process.env.TAG??'capture',out='work/visual/'+tag
@@ -16,24 +17,41 @@ const full=process.argv.slice(2)
 const standard=['entry','profile','forest','signal','leap','contact']
 const requested=name=>!film&&(!full.length?standard:full).includes(name)
 mkdirSync(film?out:'work/visual',{recursive:true})
+const start=Date.now()
+const angle=process.env.EGL?['--use-gl=angle','--use-angle=gl-egl','--ignore-gpu-blocklist','--ozone-platform=headless']:[]
 const browser=await chromium.launch({
   executablePath:process.env.CHROMIUM || (existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),
-  args:['--enable-unsafe-swiftshader']
+  args:['--enable-unsafe-swiftshader',...angle]
 })
 const page=await browser.newPage({viewport:{width,height:width*9/16},deviceScaleFactor:1})
 const errors=[]
 page.on('pageerror',err=>errors.push(err.message))
-page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(-2700))})
+page.on('console',m=>{
+  if(m.type()==='error')errors.push(m.text().slice(-2700))
+  else if(m.type()==='info'&&m.text().includes('ANGLE'))console.log(m.text())
+})
 page.on('request',req=>{if(/^https?:/.test(req.url()))errors.push(req.url())})
 const info={}
 const capture=async (label,frame)=>{
   const stat=await page.evaluate(i=>window.advance(i),frame)
   if(errors.length)throw Error(errors.join('\n'))
   const video=typeof label==='number'
-  if(!video||frame%20===0)console.log(label,stat)
+  if(!video||frame%20===0)console.log(label,Math.round((Date.now()-start)/1000)+'s',stat)
   const path=video?out+'/'+String(label).padStart(4,'0')+'.jpg':out+'-'+label+'.png'
   if(video)await page.screenshot({path,quality:96,timeout:180000})
   else await page.screenshot({path,timeout:180000})
+  if(label==='entry'&&quality==='high'){
+    const {width:w,height:h,data}=PNG.sync.read(readFileSync(path))
+    // The grey mantle and snow in this rectangle should never be black.
+    // Unbounded MSAA strand gradients once contaminated thousands of pixels.
+    let black=0
+    for(let y=Math.floor(h*.38);y<h*.8;y++)for(let x=Math.floor(w*.429);x<w*.568;x++){
+      const i=(y*w+x)*4
+      if(Math.max(data[i],data[i+1],data[i+2])<=5)black++
+    }
+    console.log('Black pixels on the coat',black)
+    assert.ok(black<.000045*w*h,'black spots on the coat')
+  }
   info[label]=stat
   if(label==='signal')assert.match(stat.jump,/Прыгайте/)
   if(label==='contact')assert.ok(stat.hidden)
@@ -66,9 +84,12 @@ try{
     Math.random=()=>{Math.random=rng;return 8.25/0x3fffffff}
     el('#start').click()
     const c=el('#world'),gl=c.getContext('webgl2')
+    if(!gl)throw Error('WebGL 2 unavailable')
     const stats={calls:0,triangles:0}
     const samples=gl.getParameter(gl.SAMPLES)
-    let draw=false
+    const id=gl.getExtension('WEBGL_debug_renderer_info')
+    if(id)console.info(gl.getParameter(id.UNMASKED_RENDERER_WEBGL))
+    let pos=0,draw=false
     for(const [name,index,num] of [['drawElements',1,-1],['drawArrays',2,-1],['drawElementsInstanced',1,4],['drawArraysInstanced',2,3],
       ['clear',0,-1],['blitFramebuffer',0,-1]]){
       const fn=gl[name].bind(gl)
@@ -78,11 +99,12 @@ try{
         return fn(...a)
       }
     }
+    const mipmaps=gl.generateMipmap.bind(gl)
+    gl.generateMipmap=(...a)=>{if(draw||pos===0)mipmaps(...a)}
     const key=(code,on)=>window.dispatchEvent(new KeyboardEvent(on?'keydown':'keyup',{code,bubbles:true,cancelable:true}))
     // Idle, both turns on foot, a run along the creek, leap at 2.8 m.
     const input={7:['ArrowLeft',true],17:['ArrowLeft',false],23:['ArrowRight',true],
       34:['ArrowRight',false],49:['ArrowUp',true],397:['Space',true],416:['ArrowUp',false]}
-    let pos=0
     window.advance=frame=>{
       stats.calls=stats.triangles=0
       if(frame<=0){draw=true;window.tick(-frame)}
@@ -128,7 +150,7 @@ try{
   await page.evaluate(()=>window.tick(0))
   if(film){
     const from=Number(process.env.START??0),end=Number(process.env.END??560)
-    for(let i=from;i<end;i++)await capture(i,i+1)
+    for(let i=from;i<end;i++)await capture(i,i)
   }else{
     for(const [key,i] of Object.entries({turn:14,sprint:91,forest:207,creek:296,signal:383,leap:407,
         catch:416,touch:422,fold:430,land:449,rest:470,contact:518})){

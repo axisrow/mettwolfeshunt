@@ -54,9 +54,9 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
     s.uniforms.detailMix=fibre.mix
     s.uniforms.animation=move
     const vary=`
-      varying vec4 coat;
-      varying vec3 restPoint;
-      varying vec3 card;
+      centroid varying vec4 coat;
+      centroid varying vec3 restPoint;
+      centroid varying vec3 card;
     `
     s.vertexShader=vary+`
       attribute vec4 coatUV;
@@ -84,14 +84,23 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
       uniform float detailMix;
     `+s.fragmentShader
       .replace('#include <map_fragment>',`
-        vec3 pigment=texture2D(map,vMapUv).rgb;
+        // A sub-pixel triangle can cover one MSAA sample without covering
+        // the pixel centre. Extrapolating the root-to-tip gradient there
+        // can produce negative radiance. Keep the samples on the strand.
+        float hairTip=clamp(card.y,.0,1.);
+        // All three vertices sample the same root. An implicit anisotropic
+        // lookup on a zero-area UV triangle is undefined on some drivers.
+        float strandLod=clamp(log2(max(.01,length(vViewPosition))*.66),.75,5.);
+        vec3 pigment=${tufts?'textureLod(map,vMapUv,strandLod)':'texture2D(map,vMapUv)'}.rgb;
         float wrap=clamp(coat.z,0.,1.);
         vec3 average=textureLod(map,vMapUv,4.35).rgb;
         vec2 st=coat.xy;
         // Two uncorrelated samples suppress the seam of the tile. The
         // close fibres are mip-filtered as the camera moves away.
         float edge=max(abs(fract(st.x)-.5),abs(fract(st.y)-.5));
-        vec3 fuzz=mix(texture2D(hairMap,st).rgb,texture2D(hairMap,st+vec2(.361,.32)).rgb,smoothstep(.35,.50,edge));
+        vec3 fuzz=mix(${tufts?'textureLod(hairMap,st,strandLod)':'texture2D(hairMap,st)'}.rgb,
+          ${tufts?'textureLod(hairMap,st+vec2(.361,.32),strandLod)':'texture2D(hairMap,st+vec2(.361,.32))'}.rgb,
+          smoothstep(.35,.50,edge));
         float hair=dot(fuzz,vec3(.29,.57,.14));
         float strand=mix(1.,clamp(.36+hair*4.25,.42,2.95),detailMix);
         float relief=mix(1.,strand,${white?'.20':kind==='roe'?'.44':'.87'}*(.14+.86*wrap));
@@ -116,13 +125,13 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
           coatColour*=mix(vec3(.78,.765,.73),vec3(1.05,1.015,.995),back);
           coatColour*=1.-.28*smoothstep(.058,.096,abs(restPoint.x))*wrap;
         `:''}
-        diffuseColor.rgb*=coatColour*relief;
+        diffuseColor.rgb=clamp(diffuseColor.rgb,.21,1.)*coatColour*relief;
         ${tufts?`
-          float vane=clamp(1.-card.y,.0,1.);
-          float stripe=sin(card.x*13.+card.y*3.+card.z*5.);
+          float vane=1.-hairTip;
+          float stripe=sin(clamp(card.x,-1.,1.)*13.+hairTip*3.+card.z*5.);
           float cover=smoothstep(.0,.11,vane)*(.78+.22*stripe);
           diffuseColor.a*=cover;
-          diffuseColor.rgb*=mix(.92,1.53,card.y)*(.96+.15*stripe);
+          diffuseColor.rgb*=mix(.92,1.53,hairTip)*(.96+.15*stripe);
         `:''}
       `)
       .replace('#include <normal_fragment_begin>',`
@@ -147,8 +156,14 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
         vec3 warmth=mix(vec3(.6,.81,1.),vec3(1.,.75,.46),scatter);
         float depthFade=1.-smoothstep(8.,22.,length(vViewPosition));
         outgoingLight+=warmth*grazing*(.018+.21*scatter*faceLight*strike)*depthFade
-          *${tufts?'(.59+card.y*.87)':'1.'}*mix(.72,1.18,clamp(strand*.49,0.,1.));
-        ${tufts?'gl_FragColor=vec4(outgoingLight,diffuseColor.a);':'#include <opaque_fragment>'}
+          *${tufts?'(.59+hairTip*.87)':'1.'}*mix(.72,1.18,clamp(strand*.49,0.,1.));
+        ${tufts?`
+          // A single invalid half-float would spread to neighbouring
+          // samples during the antialiasing resolve. Keep the undercoat
+          // visible underneath an invalid or degenerate hair.
+          if(any(isnan(outgoingLight))||any(isinf(outgoingLight)))discard;
+          gl_FragColor=vec4(clamp(outgoingLight,.005,3.8),diffuseColor.a);
+        `:'#include <opaque_fragment>'}
       `)
   }
   return material

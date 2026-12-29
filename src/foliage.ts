@@ -139,8 +139,11 @@ const plantWind=`
       float t=clamp(dot(centre-cameraPosition,sight)/max(.01,dot(sight,sight)),0.,1.);
       lean=max(lean,(1.-smoothstep(prey.w*.74,prey.w*1.66,length(centre-cameraPosition-t*sight)))*.99);
     }
-    v.y*=1.-lean*.86;
-    v.z+=lean*.31*v.y;
+    // Bend from the base, even at full load. Do not spread an entire
+    // rosette of disconnected tips over the snow when the animal stops.
+    float h=max(.0,v.y);
+    v.y-=lean*h*(.41+.34*h);
+    v.z+=lean*.33*h*h;
     return v;
   }
 `

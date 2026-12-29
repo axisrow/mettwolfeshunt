@@ -42,7 +42,7 @@ async function readFile({url,bytes}:{url:string,bytes:number},key:string,progres
   let timer:number|undefined
   function arm(){
     clearTimeout(timer)
-    timer=window.setTimeout(()=>request.abort(),30000)
+    timer=window.setTimeout(()=>request.abort(),key.endsWith('-hd.webp')?90000:30000)
   }
   arm()
   try{
