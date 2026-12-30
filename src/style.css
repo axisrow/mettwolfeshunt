@@ -101,7 +101,7 @@ kbd{font:700 .94em Text,Arial,sans-serif;justify-content:center;color:#fff;paddi
 #bite kbd{background:linear-gradient(90deg,#fbd296,#edb66a);color:#211d19;border-color:#ffc778;text-shadow:none;font-weight:800}
 #bite strong{font-weight:800}
 #pin,#slow{position:absolute;display:flex;align-items:center;text-align:center;gap:.45em;font-size:.88em;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;filter:drop-shadow(0 1px 4px #041e2e60)}
-#pin{transform:translate(-50%,-100%);flex-direction:column;gap:.02em;font-size:1.01em;--above:4.7em;top:max(var(--pin-y),calc(var(--edge) + var(--above) + 3.8em))}
+#pin{left:var(--pin-x);transform:translate(-50%,-100%);flex-direction:column;gap:.02em;font-size:1.01em;--above:4.7em;top:max(var(--pin-y),calc(var(--edge) + var(--above) + 3.8em))}
 #hud:has(#slow:not([hidden])) #pin{--above:6.25em}
 #hud:has(#signal:not([hidden])) #pin{--above:7.7em}
 #hud:has(#signal:not([hidden]),#slow:not([hidden])) #pin.out{--above:4.7em}
@@ -258,3 +258,67 @@ dd{margin:0}
 @media(max-height:430px){#result h2{font-size:33px}#result{gap:6px}#result p{margin-bottom:5px}#result button{height:42px}}
 @media(max-width:385px),(max-height:430px){#loading{font-size:13px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.wheel{animation:none}}
+/* Menu and settings are usable before the touch input module arrives. */
+html:not(.touch) .mobile,.touch #legend>div:not(.mobile),.touch kbd,
+.touch #settings>p:not(.mobile),.touch #settings>dl:not(.mobile){display:none!important}
+.touch{--left:env(safe-area-inset-left,0px);--right:env(safe-area-inset-right,0px);--base:env(safe-area-inset-bottom,0px);--edge:max(12px,env(safe-area-inset-top,0px));--gutter:max(5vw,calc(var(--left) + 10px));-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.touch #toolbar{right:max(3vw,calc(var(--right) + 8px));gap:5px}
+.touch #toolbar .round{--s:42px}
+.touch #place{height:42px}
+.touch #legend{bottom:calc(var(--base) + 3.8vh);font-size:clamp(12px,1.52vw,16px);gap:1.5em}
+.touch #legend svg{color:var(--amber)}
+.touch #shade{padding:max(9px,env(safe-area-inset-top,0px)) max(12px,var(--right)) max(9px,var(--base)) max(12px,var(--left))}
+.touch #settings select,.touch #settings input{font-size:16px}
+.touch #settings dt{padding-right:7px}
+.touch #guide .animals img{margin-top:0}
+.touch #guide .animals button{height:auto}
+.touch .panel{overscroll-behavior:contain}
+.touch button{touch-action:manipulation}
+.touch #toolbar button,.touch #objective{touch-action:none}
+@media(orientation:portrait){
+ .touch #legend{gap:5px;flex-wrap:wrap;font-size:12px}
+ .touch #legend>div{gap:4px}
+ .touch #legend svg{width:16px}
+ .touch main{bottom:max(15%,calc(74px + var(--base)))}
+ .touch #launch button{min-height:44px}
+}
+@media(max-width:385px){
+ .touch #legend{justify-content:center;gap:7px}
+ .touch #legend svg{display:none}
+ .touch #place span{display:none}
+}
+@media(max-width:320px){
+ .touch #launch button{min-width:0;padding:0 6px;font-size:12px;gap:5px}
+ .touch #guide h2{font-size:21px}
+ .touch #guide{padding:14px}
+ .touch #guide .animals strong{font-size:12px}
+ .touch .exit{top:9px;right:9px}
+}
+@media(max-height:550px) and (orientation:landscape){
+ .touch main{top:calc(50% - var(--base)*.35)}
+ .touch #legend{font-size:12px;bottom:calc(var(--base) + 2.8vh)}
+ .touch #launch button{min-height:42px}
+ .touch #levels button{min-height:34px}
+ .touch #guide .animals{grid-template-columns:repeat(4,1fr)}
+ .touch #guide .animals span{display:none}
+ .touch #guide .animals strong{font-size:13px}
+ .touch #guide{padding:14px}
+ .touch #guide h2{font-size:24px}
+ .touch #guide p{font-size:13px;margin:6px 0 10px}
+ .touch #guide .animals button{padding:7px;gap:5px}
+ .touch #guide .animals img{max-height:17vh}
+ .touch #guide .secondary{margin-top:8px;height:40px}
+ .touch .exit{top:9px;right:10px}
+ .touch .panel.center{gap:6px;padding:12px 20px}
+ .touch #paused h2{font-size:24px}
+ .touch #paused button{height:40px}
+ .touch #paused p{margin:0;font-size:14px}
+ .touch .channel{margin-top:2px}
+}
+@media(max-height:355px) and (orientation:landscape){
+ .touch #legend{display:none}
+ .touch main{top:54%}
+ .touch #place{height:28px}
+ .touch h1{font-size:10vh}
+ .touch #toolbar .round{--s:38px}
+}

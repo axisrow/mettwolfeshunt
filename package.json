@@ -13,6 +13,8 @@
     "check:pursuit": "node checks/pursuit.mjs",
     "check:menu": "node checks/menu.mjs",
     "check:hud": "node checks/hud.mjs",
+    "check:touch": "node checks/touch.mjs",
+    "check:touch-layout": "node checks/touch-layout.mjs",
     "check:web": "node checks/web.mjs",
     "check:motion": "node checks/studio.mjs",
     "studio": "node tools/studio.mjs",

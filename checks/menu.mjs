@@ -32,6 +32,7 @@ async function layout(name){
     const rect=s=>document.querySelector(s).getBoundingClientRect()
     const hit=(a,b)=>a.top<=b.bottom&&a.bottom>=b.top&&a.left<=b.right&&a.right>=b.left
     const problems=[]
+    if(document.querySelector('#legend .mobile').getClientRects().length)problems.push('touch legend on desktop')
     for(const s of ['#place','h1 a','#levels','#modeInfo','#launch','#legend','#toolbar','#start','#targetName']){
       const box=rect(s)
       if(box.left<-1||box.right>innerWidth+1||box.top<-1||box.bottom>innerHeight+1||box.width<2)problems.push([s,box.toJSON()])

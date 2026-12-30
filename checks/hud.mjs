@@ -47,7 +47,7 @@ try{
           pin.classList.toggle('out',y===.45)
           if(y===.45&&i>0&&i<8)continue
           const inset=y===.45?72:53
-          pin.style.left=(inset+(innerWidth-2*inset)*i/8)+'px'
+          pin.style.setProperty('--pin-x',(inset+(innerWidth-2*inset)*i/8)+'px')
           pin.style.setProperty('--pin-y',innerHeight*y+'px')
           const boxes=blocks.filter(id=>!el(id).hidden).map(id=>[id,el(id).getBoundingClientRect()])
           for(const [j,[id,a]] of boxes.entries()){

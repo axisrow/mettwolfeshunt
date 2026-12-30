@@ -5,7 +5,8 @@ import {extname} from 'node:path'
 
 const bundle=(entry,format,web)=>build({
   entryPoints:[entry],format,bundle:true,target:'es2022',write:false,
-  minify:true,legalComments:'inline',define:{__WEB__:String(web)},metafile:true
+  minify:true,legalComments:'inline',define:{__WEB__:String(web)},metafile:true,
+  loader:{'.css':'text','.html':'text'}
 })
 const [offline,menu,engine]=await Promise.all([
   bundle('src/main.ts','iife',false),
@@ -19,7 +20,14 @@ if(Object.keys(menu.metafile.inputs).some(path=>path.includes('/three/')||path==
 const webRoot='dist/web'
 mkdirSync(webRoot+'/assets',{recursive:true})
 const assets=readdirSync('assets').sort().filter(key=>key!=='cover.webp')
-const licenses=['three','@fontsource-variable/manrope','@fontsource/oswald'].map(m=>file('node_modules/'+m+'/LICENSE','utf8')).join('\n')+'\n'+file('art/reference/BADJA-LICENSE.txt','utf8')
+// Both fonts use the same OFL text. Keep both attribution notices and
+// include a single copy of that license in the initial document.
+const license=m=>file('node_modules/'+m+'/LICENSE','utf8')
+const manrope=license('@fontsource-variable/manrope'),oswald=license('@fontsource/oswald')
+const terms=s=>s.slice(s.indexOf('SIL OPEN FONT LICENSE'))
+const fontsLicense=terms(manrope).length>3000&&terms(manrope)===terms(oswald)
+  ?manrope.split('\n')[0]+'\n'+oswald:manrope+'\n'+oswald
+const licenses=[license('three'),fontsLicense,file('art/reference/BADJA-LICENSE.txt','utf8')].join('\n')
 const fonts=[]
 for(const [family,dir,face,weight] of [
   ['Hunt','@fontsource/oswald','oswald-SUBSET-700-normal','700'],

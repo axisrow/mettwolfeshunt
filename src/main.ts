@@ -28,9 +28,14 @@ let preference:PreyKind|'auto'='auto'
 const keys=new Set<string>()
 let view:View|null=null,forest:Forest,round:Hunt|null=null
 let engine:typeof import('./engine.ts')
-const defaultQuality:Quality=(navigator.hardwareConcurrency||8)<=4?'medium':'high'
+const coarse=matchMedia('(pointer:coarse)').matches
+let touch=coarse||navigator.maxTouchPoints>0&&!matchMedia('(hover:hover)').matches
+let pad:InstanceType<typeof engine.TouchControls>|undefined
+const limited=(navigator.hardwareConcurrency||6)<=4||((navigator as Navigator&{deviceMemory?:number}).deviceMemory??8)<=4
+const defaultQuality:Quality=touch?limited?'low':'medium':
+  (navigator.hardwareConcurrency||8)<=4?'medium':'high'
 let quality:Quality=defaultQuality,chosenQuality=false,popup='',previous='',loading=false,clockMs=0
-let dragging=false,lastX=0,lastY=0
+const fingers=new Map<number,{x:number,y:number}>()
 let played=0
 let contextLost=false
 let firstFrame=false
@@ -48,7 +53,7 @@ try{
 }catch{}
 function menuOptions(){
   for(const btn of all('[data-level]'))btn.setAttribute('aria-pressed',String(btn.dataset.level===difficulty))
-  el('#modeInfo').textContent=notes[difficulty]
+  el('#modeInfo').textContent=touch&&difficulty==='easy'?'Стик вверх. Прыжок по сигналу.':notes[difficulty]
   el('#targetName').textContent=preference==='auto'?'Любая цель':fauna[preference].name
 }
 function choose(kind:PreyKind|'auto'){
@@ -62,7 +67,21 @@ function choose(kind:PreyKind|'auto'){
   }
   if(popup==='guide')back()
 }
-menuOptions()
+function enableTouch(){
+  touch=true
+  document.documentElement.classList.add('touch')
+  screen.setAttribute('aria-label','Зимняя тайга. Управляйте волком стиком слева.')
+  if(view&&!pad)pad=new engine.TouchControls(()=>hud.hidden||round?.phase!=='hunt'?null:round)
+  menuOptions()
+}
+if(touch)enableTouch()
+else{
+  menuOptions()
+  // A hybrid laptop may report the mouse as its primary pointer.
+  document.addEventListener('pointerdown',e=>{
+    if(!touch&&e.pointerType==='touch')enableTouch()
+  },true)
+}
 for(const btn of all('[data-level]'))btn.onclick=()=>{
   if(loading||round)return
   difficulty=btn.dataset.level as Difficulty
@@ -116,6 +135,10 @@ function ui(){
   const game=!!round
   const playing=round?.phase==='hunt'
   hud.hidden=!playing||!!popup||loading
+  if(hud.hidden){
+    pad?.reset()
+    fingers.clear()
+  }
   cover.hidden=game&&!loading
   el('#edge').hidden=!game||loading
   el('#loading').hidden=!loading
@@ -155,7 +178,6 @@ function waiting(){
 function panel(p:string){
   meter.pause()
   keys.clear()
-  dragging=false
   popup=p
   clockMs=performance.now()
   sound.paused=waiting()
@@ -197,7 +219,8 @@ function guidance(h:Hunt,ready:boolean){
   pin.classList.toggle('ready',ready)
   pin.classList.toggle('out',off)
   pin.classList.toggle('right',off&&right)
-  pin.style.left=(off?(right?innerWidth-72:72):clamp(x,53,innerWidth-53))+'px'
+  if(touch)pin.classList.toggle('flank',off||Math.abs(x-innerWidth*.5)>innerWidth*.16)
+  pin.style.setProperty('--pin-x',(off?(right?innerWidth-72:72):clamp(x,53,innerWidth-53))+'px')
   // CSS reserves the space occupied by the HUD for this orientation.
   // Stay independent of synchronous layout reads in the render loop.
   pin.style.setProperty('--pin-y',(off?innerHeight*.45:Math.min(y,innerHeight*.74))+'px')
@@ -208,7 +231,7 @@ function guidance(h:Hunt,ready:boolean){
   const heading=delta(h.wolf.yaw,route.heading)
   const gap=h.toJump
   const detour=route.detour
-  const forward=keys.has('ArrowUp')||keys.has('KeyW')
+  const forward=pad?.forward||keys.has('ArrowUp')||keys.has('KeyW')
   const blocked=h.obstruction??(detour&&h.gap<8?detour.kind:null)
   const steering=Math.abs(heading)>.38
   compass.style.transform='rotate('+heading+'rad)'
@@ -220,6 +243,7 @@ function guidance(h:Hunt,ready:boolean){
   if(blocked)next='Держите ↑'
   if(h.cooldown>0&&!blocked)next='Промах · Держите ↑'
   else if(h.exhausted&&!blocked)next='Сбавьте скорость'
+  if(touch&&next.includes('↑'))next=!forward?'Стик вверх':h.cooldown>0?'Промах · Стик вверх':'Держите стик вверх'
   let title='До прыжка '+metres(Math.max(gap,.1))
   if(blocked)title=blocked==='rock'?'Обойдите камень':'Обойдите ель'
   else if(h.cooldown>0)title='Передышка'
@@ -251,6 +275,7 @@ function refreshHud(){
   }
   const ready=h.difficulty!=='hard'&&h.canStrike
   prompt.hidden=!ready
+  pad?.update(h,ready)
   guidance(h,ready)
   let hint=h.hintFor>0?h.nextHint:''
   if(Math.max(Math.abs(h.wolf.x),Math.abs(h.wolf.z))>139)hint='Край долины. Поверните назад'
@@ -260,6 +285,8 @@ function refreshHud(){
     else if(h.running&&h.escape<2&&!h.rushes&&!h.sprinting&&h.gap>5)hint='Удерживайте Shift, чтобы ускориться'
     else if(h.elapsed>20&&h.sniff===0&&h.gap>42&&h.elapsed%15<3)hint='Нажмите E, чтобы снова взять след'
   }
+  if(touch&&hint)hint=hint.replace('Нажмите E','Нажмите «Чутьё»').replace('Удерживайте Shift','Нажмите «Спринт»')
+    .replace('Держите ↑','Стик вверх')
   if(msg.textContent!==hint)msg.textContent=hint
   msg.hidden=!hint||ready||h.lunge>0||!course.hidden
 }
@@ -310,7 +337,8 @@ async function start(){
         probe?.getExtension('WEBGL_lose_context')?.loseContext()
       }
       forest=new engine.Forest()
-      view=new engine.View(screen,forest,quality)
+      view=new engine.View(screen,forest,quality,touch)
+      if(touch)enableTouch()
       stage.textContent='Готовим первый кадр…'
       await paint()
     }else await paint()
@@ -455,6 +483,8 @@ document.addEventListener('visibilitychange',()=>{
   sound.adjust()
 })
 window.addEventListener('resize',()=>{
+  fingers.clear()
+  pad?.reset()
   view?.resize()
   meter.reset()
   if(popup==='settings')showStats()
@@ -467,21 +497,29 @@ screen.addEventListener('webglcontextlost',event=>{
   fail('WebGL context lost')
 })
 screen.addEventListener('pointerdown',e=>{
-  if(!view||popup)return
-  dragging=true
-  lastX=e.clientX
-  lastY=e.clientY
+  if(!view||hud.hidden||fingers.size===2||e.button!==0)return
   screen.setPointerCapture(e.pointerId)
+  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
 })
 screen.addEventListener('pointermove',e=>{
-  if(!view||!dragging)return
-  view.orbit+=(lastX-e.clientX)*.006
-  view.pitch=clamp(view.pitch+(e.clientY-lastY)*.005,-.69,1.76)
+  const p=fingers.get(e.pointerId)
+  if(!view||!p)return
+  if(fingers.size===2){
+    const other=Array.from(fingers.values()).find(q=>q!==p)!
+    const before=Math.hypot(p.x-other.x,p.y-other.y)
+    const after=Math.hypot(e.clientX-other.x,e.clientY-other.y)
+    view.zoom=clamp(view.zoom+(before-after)*.009,-.54,2.4)
+  }else{
+    view.orbit+=(p.x-e.clientX)*.006
+    view.pitch=clamp(view.pitch+(e.clientY-p.y)*.005,-.69,1.76)
+  }
   view.retain=1.2
-  lastX=e.clientX
-  lastY=e.clientY
+  p.x=e.clientX
+  p.y=e.clientY
 })
-screen.addEventListener('lostpointercapture',()=>{dragging=false})
+for(const name of ['pointerup','pointercancel','lostpointercapture'] as const)
+  screen.addEventListener(name,e=>fingers.delete(e.pointerId))
+screen.oncontextmenu=e=>{if(touch)e.preventDefault()}
 screen.addEventListener('wheel',e=>{
   if(view)view.zoom=clamp(view.zoom+e.deltaY*.002,-.54,2.4)
 },{passive:true})
@@ -524,9 +562,10 @@ function frame(now:number){
   k.left=keys.has('ArrowLeft')||keys.has('KeyA')
   k.right=keys.has('ArrowRight')||keys.has('KeyD')
   k.sprint=keys.has('ShiftLeft')||keys.has('ShiftRight')
+  pad?.apply(k)
   const elapsed=firstFrame?0:Math.min(dt,181)
   firstFrame=false
-  if(dragging)view.retain=1
+  if(fingers.size)view.retain=1
   const steps=Math.ceil(elapsed*90*Math.max(1,h.timeScale))
   for(let i=0;i<steps;i++)h.step(elapsed/steps,k)
   if(h.phase==='lost'||h.phase==='won'){gameOver();return}
@@ -535,6 +574,11 @@ function frame(now:number){
   view.draw(h,Math.min(dt,.35))
   if(h.phase==='hunt'){
     meter.frame(now)
+    if(touch&&!chosenQuality&&quality==='medium'&&h.gap>12&&!h.lunge&&meter.sustainedSlowdown){
+      quality='low'
+      view.adjust(quality)
+      meter.reset()
+    }
     refreshHud()
   }
 }

@@ -28,4 +28,14 @@ export class FrameMeter {
     this.size++
   }
   get fps(){return this.ms>=999?this.size*1000/this.ms:undefined}
+  // Ignore a slow first paint or an occasional shader-compilation hitch.
+  // Mobile auto mode can afford one downgrade when the majority of frames
+  // have been slow over several seconds of active play.
+  get sustainedSlowdown(){
+    if(this.ms<4000||this.size<5||this.size*1000>=23*this.ms)return false
+    let slow=0
+    for(let i=0;i<this.size;i++)
+      if(this.intervals[(this.first+i)%this.intervals.length]>1000/24)slow++
+    return slow>this.size*.6
+  }
 }

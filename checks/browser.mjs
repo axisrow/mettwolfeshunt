@@ -28,6 +28,16 @@ const check=async (q)=>p.locator(q).isVisible()
 const content=async q=>(await p.locator(q).textContent())?.trim()
 const select=async q=>p.locator(q).first().evaluate(e=>e.click())
 const tick=ms=>p.evaluate(ms=>window.frameTest(ms),ms)
+// A viewport change and delivery of its resize event are separate in CDP.
+// Wait for the game's listener to finish resetting the display and FPS
+// sample before advancing a manually stepped clock.
+async function resize(size){
+  await p.evaluate(()=>{window.resized=new Promise(resolve=>{
+    window.addEventListener('resize',()=>resolve(),{once:true})
+  })})
+  await p.setViewportSize(size)
+  await p.evaluate(()=>window.resized)
+}
 async function snap(key){
   const prefix=quality==='low'?'':quality+'-'
   await p.screenshot({path:out+'/'+prefix+key+'.jpg',quality:94})
@@ -204,12 +214,12 @@ try {
   if(quality==='low'){
     const original=p.viewportSize()
     for(const [width,height] of [[320,568],[390,844],[568,320],[667,375],[800,600],[1440,900]]){
-      await p.setViewportSize({width,height})
+      await resize({width,height})
       await tick(16)
       await checkCourse()
       if(width===390||width===568)await snap('hud-'+width)
     }
-    await p.setViewportSize(original)
+    await resize(original)
     await tick(16)
   }
   await p.keyboard.down('ArrowUp')

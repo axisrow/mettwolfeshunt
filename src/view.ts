@@ -25,8 +25,10 @@ export class View extends FollowCamera {
   private lens?:Optics
   private marks=new PlantedMarks()
   cpu=false
-  constructor(canvas:HTMLCanvasElement,forest:Forest,quality:Quality){
+  private mobile:boolean
+  constructor(canvas:HTMLCanvasElement,forest:Forest,quality:Quality,mobile=false){
     super()
+    this.mobile=mobile
     this.reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
     this.canvas=canvas
     this.renderer=new T.WebGLRenderer({canvas,antialias:quality!=='low',powerPreference:'high-performance',alpha:false})
@@ -68,7 +70,11 @@ export class View extends FollowCamera {
   }
   resize(){
     const w=innerWidth,h=innerHeight
-    const cap=this.quality==='high'?2_890_000:this.quality==='medium'?1_410_000:this.cpu?179_200:751_000
+    // At 3x pixel density a modest phone can cost more than a Full HD PC.
+    // Scale only the 3D canvas. Labels and controls stay at native resolution.
+    const cap=this.quality==='high'?2_890_000:
+      this.quality==='medium'?(this.mobile?960_000:1_410_000):
+      this.cpu?179_200:this.mobile?480_000:751_000
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,Math.sqrt(cap/w/h)))
     this.renderer.setSize(w,h,false)
     this.setViewport(w,h)

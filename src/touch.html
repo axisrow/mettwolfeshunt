@@ -1,0 +1,20 @@
+<div id="stick" role="group" aria-label="Движение. Вверх для бега, в стороны для поворота, вниз для торможения и разворота">
+  <svg class="directions" viewBox="0 0 100 100" aria-hidden="true">
+    <g stroke-width="2.7">
+      <path d="M43 14 50 7 57 14" stroke="var(--amber)"/>
+      <path d="M44 87 50 93 56 87M13 44 7 50 13 56M87 44 93 50 87 56"/>
+    </g>
+    <circle cx="50" cy="50" r="31" stroke-width=".8" opacity=".38"/>
+  </svg>
+  <div id="thumb"><svg aria-hidden="true"><use href="#paw"/></svg></div>
+</div>
+<button id="sprint" aria-pressed="false" class="pad">
+  <svg aria-hidden="true"><use href="#bolt"/></svg>Спринт
+</button>
+<button id="jump" class="pad">
+  <svg viewBox="0 0 36 27" aria-hidden="true">
+    <path d="M3 23C10 2 24 2 33 23" stroke-width="2.3" stroke-dasharray="3 4"/>
+    <use href="#paw" x="9" width="18" height="18" y="0" transform="rotate(22 18 9)"/>
+  </svg>
+  <span>Прыжок</span>
+</button>

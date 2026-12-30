@@ -1,0 +1,227 @@
+/* Attached to the page only after the first touch. Keep the centre of
+   the image clear, even with both thumbs down. */
+#hud{
+  --side-l:max(calc(var(--left) + 10px),4vw);
+  --side-r:max(calc(var(--right) + 10px),4vw);
+  --base-y:max(calc(var(--base) + 12px),6vh);
+  --size:clamp(112px,min(32vw,35vh),158px);
+  --big:clamp(74px,min(21vw,22vh),102px);
+  --minor:clamp(56px,min(16vw,16vh),76px);
+  --space:10px;
+  --glass:linear-gradient(145deg,#1d354aaf,#0c1e30d6);
+  --rim:1px solid #fff9;
+  --cast:0 3px 16px #08182732;
+  touch-action:none;
+}
+#stick,.pad,#bite{
+  pointer-events:auto;
+  touch-action:none;
+  -webkit-tap-highlight-color:transparent;
+  -webkit-touch-callout:none;
+  user-select:none;
+}
+#stick,.pad{
+  position:absolute;
+  display:grid;
+  place-items:center;
+  border-radius:50%;
+  border:var(--rim);
+  box-shadow:var(--cast);
+  color:#fff;
+  background:var(--glass);
+  padding:0;
+}
+#stick{
+  grid-template:100% / 100%;
+  width:var(--size);
+  height:var(--size);
+  left:var(--side-l);
+  bottom:var(--base-y);
+  background:radial-gradient(circle,#21344488,#04172770 67%,#2849639c);
+  box-shadow:inset 0 0 20px #0001,var(--cast);
+}
+#stick *,.pad *{pointer-events:none}
+#stick .directions{position:absolute;width:100%;height:100%;color:#ffffffe3}
+#stick.held{border-color:var(--amber)}
+#thumb{
+  grid-template:100% / 100%;
+  display:grid;
+  place-items:center;
+  width:42%;height:42%;
+  border-radius:50%;
+  border:1px solid #fff9;
+  color:#ffcf90;
+  box-shadow:0 3px 12px #05142366,inset 0 0 10px #ffffff10;
+  background:linear-gradient(155deg,#39526a,#172839);
+}
+#thumb svg{width:53%;height:53%;transform:rotate(-12deg)}
+#stick:not(.held) #thumb{transition:transform .12s ease-out}
+#stick.held #thumb{background:linear-gradient(125deg,#ffdfa4,#ffbc64);color:#152937;border-color:#ffe2b5}
+#hud .pad{
+  justify-content:center;
+  align-content:center;
+  flex-direction:column;
+  gap:2px;
+  width:var(--minor);height:var(--minor);
+  padding:0;
+  background:var(--glass);
+  border:var(--rim);
+  box-shadow:var(--cast);
+  border-radius:50%;
+  text-shadow:0 1px 3px #1122319c;
+  text-align:center;
+  font-size:clamp(11px,1.52vw,14px);
+  line-height:1.13;
+  font-weight:750;
+  cursor:pointer;
+  transition:none;
+}
+#hud .pad svg{display:block;color:var(--amber);width:1.75em;height:1.75em}
+#hud .pad:active{filter:brightness(1.4);transform:scale(.94)}
+#jump{right:var(--side-r);bottom:var(--base-y)}
+#hud #jump{
+  font-size:clamp(13px,1.85vw,17px);
+  gap:3px;
+  background:linear-gradient(140deg,#172e42c9,#0d1d2be8);
+  width:var(--big);height:var(--big);
+  border-color:#ffd597;
+  color:#ffdda5;
+  box-shadow:0 0 0 3px #18283a45,var(--cast);
+}
+#hud #jump svg{width:2.55em;height:1.88em;color:inherit}
+#hud #jump.ready,#hud #sprint[aria-pressed=true]{
+  color:#172331;
+  background:linear-gradient(130deg,#ffe4b1,#f5b961);
+  border-color:#fff1d2;
+  box-shadow:0 0 0 4px #fbc57c7a,0 3px 18px #131c2b52;
+  text-shadow:none;
+}
+#hud #sprint[aria-pressed=true] svg{color:inherit}
+#hud #sprint.fast{border-color:#ffcd81}
+#hud #sprint{
+  right:calc(var(--side-r) + (var(--big) - var(--minor))*.5);
+  bottom:calc(var(--base-y) + var(--big) + var(--space));
+}
+#hud #scentBar{
+  bottom:calc(var(--base-y) + (var(--big) - var(--minor))*.5);
+  right:calc(var(--side-r) + var(--big) + var(--space));
+  overflow:hidden;
+}
+#scentBar i{height:3px;bottom:6px;left:19%;width:62%;border-radius:3px}
+#hud .pad.spent,#hud .pad.busy{opacity:.68}
+#hud .pad.busy svg{color:#ccc}
+#hud #bite{
+  font-size:clamp(14px,2.1vw,18px);
+  min-width:0;
+  min-height:42px;
+  padding:.55em 1.16em;
+  cursor:pointer;
+}
+#objective{
+  left:var(--side-l);
+  min-height:42px;
+  padding:6px 12px 9px;
+  gap:8px;
+  font-size:clamp(12px,1.65vw,16px);
+  position:absolute;
+  white-space:nowrap;
+}
+#objective small{display:none}
+#strength{
+  background:none;
+  border:none;
+  backdrop-filter:none;
+  box-shadow:none;
+  left:10px;
+  bottom:5px;
+  padding:0;
+  width:calc(100% - 20px)
+}
+#strength>div{width:100%}
+#strength svg,#strength small{display:none}
+#strength .bar{margin:0;width:100%;height:3px}
+#hud #course,#hud #bite,#hud #hint{
+  bottom:calc(var(--base) + 10px);
+  left:50%;
+}
+#hud #course{
+  min-width:0;
+  max-width:none;
+  width:max-content;
+  font-size:clamp(12px,1.64vw,16px);
+  gap:.65em;
+  padding:6px 12px 7px 8px;
+}
+#hud #course #command{font-size:1.04em}
+#hud #action{font-size:1em}
+#hud #compass{width:2.4em;height:2.4em}
+#hud #compass svg{width:1.7em;height:1.7em}
+#hud #hint{font-size:13px;max-width:min(36vw,300px);padding:6px 12px}
+#timer{font-size:clamp(18px,2.4vw,25px);height:42px}
+#hud #slow,#hud #signal{font-size:12px}
+#pin{
+  font-size:13px;
+  --inset:34px;
+  --top-row:48px;
+  --foot:calc(var(--base) + 72px);
+  --pads:calc(var(--base-y) + var(--big) + var(--minor) + var(--space) + 6px);
+  --head:calc(var(--edge) + var(--top-row) + 46px);
+  left:clamp(calc(var(--left) + var(--inset)),var(--pin-x),calc(100% - var(--right) - var(--inset)));
+  top:clamp(var(--head),var(--pin-y),calc(100% - var(--foot)));
+}
+#pin.out{--inset:50px;--head:calc(var(--edge) + var(--top-row) + 17px)}
+#pin.flank{--foot:var(--pads)}
+#pin.flank.out{--foot:calc(var(--pads) + 15px)}
+#hud #slow{top:calc(var(--edge) + 46px)}
+#hud #signal{top:calc(var(--edge) + 46px);padding:5px 9px}
+#hud #signal:not([hidden])~#slow{top:calc(var(--edge) + 46px)}
+@media(orientation:landscape){
+  #hud #signal{left:var(--side-l);transform:none}
+  #hud #slow{left:auto;right:var(--side-r);transform:none}
+  #hud:has(#signal:not([hidden]),#slow:not([hidden])) #pin.flank{--top-row:80px}
+}
+@media(orientation:landscape) and (max-width:780px){
+  #hud #slow span{display:none}
+}
+@media(orientation:portrait){
+  #hud{
+    --side-l:4vw;
+    --side-r:4vw;
+    --size:clamp(104px,30vw,150px);
+    --minor:clamp(54px,15.4vw,74px);
+    --big:clamp(72px,21vw,100px);
+    --base-y:calc(var(--base) + 74px);
+  }
+  #hud #course,#hud #hint,#hud #bite{
+    max-width:92vw;
+  }
+  #hud #pin{--top-row:95px;--foot:var(--pads)}
+  #hud #pin.out{--foot:calc(var(--pads) + 15px)}
+  #hud:has(#signal:not([hidden])) #pin{--top-row:128px}
+  #hud #objective{top:calc(var(--edge) + 46px)}
+  #hud #slow,#hud #signal:not([hidden])~#slow{top:calc(var(--edge) + 52px)}
+  #hud #signal{top:calc(var(--edge) + 94px)}
+}
+@media(orientation:portrait) and (max-width:304px){
+  #hud{--minor:48px;--size:93px;--big:64px;--space:6px}
+  #hud #jump{font-size:12px}
+  #hud #objective{font-size:11px;padding-inline:8px}
+  #hud #scentBar i{bottom:4px}
+}
+@media(orientation:landscape) and (max-width:760px){
+  #hud{--side-l:max(calc(var(--left) + 6px),2.8vw);--side-r:max(calc(var(--right) + 6px),2.8vw);--space:7px;--size:105px;--minor:54px;--big:70px}
+  #hud #course,#hud #hint,#hud #bite{left:47%}
+  #hud #course{padding:5px 8px;gap:6px}
+  #hud #hint{max-width:30vw}
+}
+@media(orientation:landscape) and (max-height:350px){
+  #hud #timer{height:34px}
+  #pin:not(.flank){--top-row:39px;font-size:11px;--head:calc(var(--edge) + var(--top-row) + 40px)}
+}
+@media(orientation:landscape) and (max-height:300px){
+  #hud{--base-y:calc(var(--base) + 8px);--size:93px;--minor:49px;--big:62px;--space:4px}
+  #hud #jump{font-size:12px}
+  #hud #scentBar i{bottom:4px}
+  #hud #signal{font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){#stick:not(.held) #thumb{transition:none}}

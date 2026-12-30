@@ -18,7 +18,7 @@ export const brakeProgress=(fraction:number)=>1-(1-clamp(fraction))**2.5
 const strikeFrames=120
 const strikeTick=strideTime/strikeFrames
 export type RunState='hunt'|'feeding'|'won'|'lost'
-export type Control = {up:boolean,down:boolean,left:boolean,right:boolean,sprint:boolean}
+export type Control = {up:boolean,down:boolean,left:boolean,right:boolean,sprint:boolean,steer?:number}
 export const neutral=()=>({up:false,down:false,left:false,right:false,sprint:false})
 export type Paw = Point & {yaw:number,time:number,kind:Species,foot:number}
 export type Signal='sniff'|'lunge'|'rustle'|'catch'|'miss'|'gasp'|'startle'
@@ -341,7 +341,7 @@ export class Hunt {
 
   control(dt:number,k:Control){
     const w=this.wolf
-    const turn=Number(k.right)-Number(k.left)
+    const turn=k.left||k.right?Number(k.right)-Number(k.left):clamp(k.steer??0,-1,1)
     if(!k.down)this.braking=false
     if(k.down&&!this.braking && !this.lunge){
       this.braking=true
