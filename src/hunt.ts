@@ -165,6 +165,10 @@ export class Hunt {
   hint(s:string,t=2){this.nextHint=s;this.hintFor=t}
   pick(kind:PreyKind,pin=true,announce=true){
     if(this.phase!=='hunt'||this.lunge||!this.animals[kind])return
+    // A hunt with one animal keeps the target it was given. Choosing that
+    // animal again, as the nearest or from its card, must not cancel the
+    // scent or the route.
+    if(this.kinds.length<2&&this.target===kind&&this.pinned)return
     this.target=kind
     this.pinned=pin
     this.lastSight=-Infinity

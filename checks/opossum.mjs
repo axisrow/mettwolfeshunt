@@ -151,18 +151,39 @@ try {
   await loadRound()
   assert.match(await content('#job'),/^Найдите опоссума$/)
   await snap('start')
-  // Inside the separate hunt nothing can name another animal.
+  // Take the scent, then press every target key. The scent, the trail and the
+  // target must come through exactly as they were: the window has one animal.
+  await p.keyboard.press('KeyE')
+  await tick(1200)
+  assert.ok(await check('#signal'))
+  const state=()=>p.evaluate(()=>({
+    job:document.querySelector('#job').textContent,
+    hint:document.querySelector('#hint').textContent,
+    signal:document.querySelector('#signal').hidden,
+    arrow:document.querySelector('#signal svg').style.transform,
+    scent:document.querySelector('#scentBar').classList.contains('busy')
+  }))
+  const before=await state()
+  assert.equal(before.signal,false)
+  await snap('scent-before')
+  await p.keyboard.press('Digit0')
+  await tick(16)
+  const after=await state()
+  await snap('scent-after')
+  assert.deepEqual(after,before,'0 leaves the separate hunt as it was')
   for(const key of ['Tab','Digit1','Digit2','Digit3','Digit4','Digit0']){
     await p.keyboard.press(key)
     await tick(16)
     assert.match(await content('#job'),/опоссума$/,'after '+key)
   }
+  assert.ok(await check('#signal'),'the scent survives the target keys')
   await select('#objective')
   assert.deepEqual(await shown(),['opossum'])
   assert.equal(await p.getAttribute('[data-animal=opossum]','aria-pressed'),'true')
   assert.ok(!await p.locator('#guide>p').isVisible())
+  const frozen=await content('#time')
   await tick(8000)
-  assert.equal(await content('#time'),'03:00')
+  assert.equal(await content('#time'),frozen)
   await snap('hunt-guide')
   await p.keyboard.press('Escape')
   await tick(600)

@@ -12,8 +12,9 @@ import {offset,bearing,delta,dist} from '../src/math.ts'
 const forest=new Forest()
 const levels=Object.keys(levelNames)
 const separate=(seed,level='normal')=>new Hunt(forest,seed,level,['opossum'])
-const snapshot=h=>JSON.stringify([h.wolf,h.animals,h.target,h.pinned,h.route,h.elapsed,h.simTime,
-  h.stamina,h.sniff,h.trail.map(p=>[p.x,p.z,p.yaw,p.time,p.kind,p.foot])])
+const snapshot=h=>JSON.stringify([h.wolf,h.animals,h.target,h.pinned,h.route,h.elapsed,h.simTime,h.lastSight,
+  h.stamina,h.sniff,h.scentDelay,h.sensedAt,h.sensedKind,h.hintFor,h.nextHint,h.lunge,
+  h.trail.map(p=>[p.x,p.z,p.yaw,p.time,p.kind,p.foot])])
 function play(h){
   for(let i=0;i<12*120;i++)
     h.step(1/120,{...neutral(),up:i>240,sprint:i>900,left:i>480&&i<560,right:i>700&&i<790})
@@ -98,6 +99,47 @@ test('the separate hunt has a real pursuit and the ordinary outcomes on every le
   idle.step(1,neutral())
   assert.equal(idle.phase,'lost')
   assert.equal(idle.timeLeft,0)
+})
+
+test('inside a separate hunt no key or card re-targets its only animal or cancels the scent',()=>{
+  const h=separate(12,'easy')
+  // As the menu starts it: the chosen animal, then a scent taken on the move.
+  h.pick('opossum',true,false)
+  for(let i=0;i<150;i++)h.step(1/120,{...neutral(),up:true})
+  h.smell()
+  for(let i=0;i<40;i++)h.step(1/120,{...neutral(),up:true})
+  assert.equal(h.pinned,true)
+  assert.ok(h.sniff>3&&h.scentDelay>4)
+  const before=snapshot(h)
+  // What Tab, 0, 1–4 and the single card do in the running game.
+  h.cycleTarget()
+  h.pick(h.closest(),false)
+  for(const kind of preyKinds)h.pick(kind,true)
+  h.pick('opossum',true)
+  assert.equal(h.pinned,true,'0 kept the target pinned')
+  assert.ok(Math.abs(h.sniff-(3.8-40/120))<1e-9,'the scent was not cancelled')
+  assert.equal(snapshot(h),before,'the hunt is exactly as it was')
+  // The scent still runs out on its own and the hunt still ends in a capture.
+  for(let i=0;i<480;i++)h.step(1/120,neutral())
+  assert.equal(h.sniff,0)
+  assert.ok(h.scentDelay>0&&h.scentDelay<5)
+  for(let i=0;i<60*120&&h.phase==='hunt';i++){
+    const d=delta(h.wolf.yaw,bearing(h.wolf,h.quarry))
+    if(h.canStrike&&h.gap<2.66)h.attack()
+    h.step(1/120,{...neutral(),up:Math.abs(d)<1,sprint:h.gap<9||h.running,left:d<-.053,right:d>.053})
+  }
+  assert.equal(h.phase,'feeding')
+  // The ordinary hunt keeps its keys: 0 follows the nearest and drops the pinned trail.
+  for(const level of levels){
+    const k=new Hunt(forest,12,level)
+    k.pick('roe',true,false)
+    k.smell()
+    const nearest=k.closest()
+    k.pick(nearest,false)
+    assert.equal(k.pinned,false)
+    assert.equal(k.target,nearest)
+    assert.equal(k.sniff,0)
+  }
 })
 
 test('a separate hunt leaves no trace in the ordinary hunt that follows it',()=>{
