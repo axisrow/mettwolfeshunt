@@ -32,6 +32,7 @@ const words={
     change:'. Сменить цель',timeout:'Время вышло',lost:'Добыча ушла. Попробуйте срезать путь на повороте.',missed:/Промах/,
     caught:'Добыча поймана',win:/^Заяц-беляк · \d\d:\d\d · Прыжков — \d+$/,levels:['Высокая','Средняя','Низкая'],
     opossum:'Опоссум',separate:'отдельная охота',hardMode:'Сложный режим',
+    previous:'Предыдущие цели',following:'Следующие цели',
     prey:{hare:'зайца',roe:'косулю',boar:'кабана',fox:'лисицу',opossum:'опоссума'},
     stickNote:'Стик вверх. Прыжок по сигналу.',stickCanvas:'Зимняя тайга. Управляйте волком стиком слева.',
     left:'Слева движение',right:'Справа прыжок и чутьё',
@@ -55,6 +56,7 @@ const words={
     change:'. Change target',timeout:'Time is up',lost:'The prey got away. Try cutting the corner.',missed:/Missed/,
     caught:'Prey caught',win:/^Mountain hare · \d\d:\d\d · Jumps — \d+$/,levels:['High','Medium','Low'],
     opossum:'Opossum',separate:'separate hunt',hardMode:'Hard mode',
+    previous:'Previous targets',following:'Next targets',
     prey:{hare:'the mountain hare',roe:'the roe deer',boar:'the wild boar',fox:'the fox',opossum:'the opossum'},
     stickNote:'Stick up. Jump on cue.',stickCanvas:'Winter taiga. Steer the wolf with the stick on the left.',
     left:'Left: move',right:'Right: jump and scent',
@@ -78,6 +80,7 @@ const words={
     change:'。切换目标',timeout:'时间到',lost:'猎物跑掉了。试试在转弯处抄近路。',missed:/未命中/,
     caught:'捕获猎物',win:/^雪兔 · \d\d:\d\d · 跳跃 \d+ 次$/,levels:['高','中','低'],
     opossum:'负鼠',separate:'单独狩猎',hardMode:'困难模式',
+    previous:'之前的目标',following:'之后的目标',
     prey:{hare:'雪兔',roe:'狍子',boar:'野猪',fox:'狐狸',opossum:'负鼠'},
     stickNote:'摇杆向上。看到提示就跳跃。',stickCanvas:'冬季泰加林。用左侧摇杆操控狼。',
     left:'左侧移动',right:'右侧跳跃和嗅觉',
@@ -307,6 +310,9 @@ try{
     await same('[data-animal=roe] strong',w.roe)
     await same('#guide [data-animal=auto]','0'+w.any)
     assert.equal(await attr('#guide .exit','aria-label'),w.close)
+    // The arrows of the tape are named in the language of the interface.
+    assert.equal(await attr('#guide [data-step="-1"]','aria-label'),w.previous)
+    assert.equal(await attr('#guide [data-step="1"]','aria-label'),w.following)
     await clean('guide')
     await snap('guide')
     await p.click('[data-animal=roe]')

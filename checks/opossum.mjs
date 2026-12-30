@@ -44,6 +44,7 @@ await p.addInitScript(()=>{
 const check=async q=>p.locator(q).isVisible()
 const content=async q=>(await p.locator(q).textContent())?.trim()
 const select=async q=>p.locator(q).first().evaluate(e=>e.click())
+const press=key=>p.keyboard.press(key)
 const tick=ms=>p.evaluate(ms=>window.frameTest(ms),ms)
 const snap=key=>p.screenshot({path:out+'/opossum-'+(quality==='low'?'':quality+'-')+key+'.jpg',quality:94})
 const shown=()=>p.locator('#guide [data-animal]:visible').evaluateAll(b=>b.map(x=>x.dataset.animal))
@@ -121,14 +122,47 @@ try {
   await p.goto(url)
   await p.evaluate(()=>document.fonts.ready)
   await tick(18)
-  // The menu offers the four ordinary cards, then the opossum in a row of its own.
+  // The menu offers the four ordinary cards in their tape, then the random choice,
+  // and below both the opossum in a full card of its own.
   await select('#cover [data-action=guide]')
   assert.deepEqual(await shown(),['hare','roe','boar','fox','auto','opossum'])
   assert.equal(await p.locator('#guide .animals [data-animal]').count(),4)
   assert.equal(await p.locator('#guide .animals [data-animal=opossum]').count(),0)
   assert.equal(await p.locator('#guide [data-animal=opossum] kbd').count(),0,'the opossum has no hotkey')
-  assert.equal(await p.locator('#guide [data-animal=opossum] small').textContent(),'отдельная охота')
-  assert.ok(await p.locator('#guide [data-animal=opossum] img').evaluate(img=>img.naturalWidth===300))
+  assert.equal(await p.locator('#guide [data-animal=opossum] .text').textContent(),'Опоссумотдельная охота')
+  assert.equal(await p.locator('#guide .ribbon>.round:visible').count(),0,'the four cards fit, so the tape has no arrows')
+  // A whole animal, not an icon: the picture of the opossum is the size of the
+  // others, is drawn at their scale and keeps a clear margin on every side.
+  const pictures=await p.locator('#guide [data-animal] img').evaluateAll(imgs=>imgs.map(i=>{
+    const box=i.getBoundingClientRect()
+    // The transparent frame of each picture read back from the assembled page.
+    const canvas=document.createElement('canvas')
+    canvas.width=i.naturalWidth
+    canvas.height=i.naturalHeight
+    const g=canvas.getContext('2d')
+    g.drawImage(i,0,0)
+    const {data}=g.getImageData(0,0,canvas.width,canvas.height)
+    let left=canvas.width,top=canvas.height,right=0,bottom=0
+    for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++)
+      if(data[4*(y*canvas.width+x)+3]>127){
+        left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)
+      }
+    return {kind:i.closest('[data-animal]').dataset.animal,natural:[canvas.width,canvas.height],
+      scale:box.width/canvas.width,margin:[left,top,canvas.width-1-right,canvas.height-1-bottom]}
+  }))
+  assert.deepEqual(pictures.map(x=>x.kind),['hare','roe','boar','fox','opossum'])
+  const opossum=pictures.at(-1)
+  assert.deepEqual(opossum.natural,[608,380])
+  for(const {kind,scale} of pictures)
+    assert.ok(Math.abs(scale-opossum.scale)<.02,kind+' is drawn at another scale than the opossum')
+  assert.ok(opossum.margin.every(side=>side>=10),'a side of the opossum is cut off: '+opossum.margin)
+  // The card is as wide as the random choice and comes after it.
+  const boxes=await p.evaluate(()=>['auto','opossum'].map(kind=>{
+    const {x,y,width,height}=document.querySelector('[data-animal='+kind+']').getBoundingClientRect()
+    return [x,y,width,height]
+  }))
+  assert.equal(boxes[0][2],boxes[1][2])
+  assert.ok(boxes[1][1]>boxes[0][1]+boxes[0][3],'the opossum follows the random choice')
   // Everything to choose from is on screen at once, without scrolling.
   const fits=await p.locator('#guide').evaluate(el=>{
     const box=el.getBoundingClientRect()
@@ -143,6 +177,56 @@ try {
   // A regular choice made first is what the menu must return to afterwards.
   await select('[data-animal=fox]')
   assert.equal(await content('#targetName'),'Лисица')
+  // Narrow the window until the tape holds more cards than fit. Its arrows appear,
+  // move it one card at a time for the keyboard and the mouse, and the chosen card
+  // is brought back into view when the window opens again.
+  await p.setViewportSize({width:700,height:900})
+  await select('#cover [data-action=guide]')
+  // A card parked at the start of the tape, where a snap leaves it.
+  const parked=kind=>p.waitForFunction(kind=>{
+    const tape=document.querySelector('.tape'),card=document.querySelector('[data-animal='+kind+']')
+    return Math.abs(tape.scrollLeft-(card.offsetLeft-tape.offsetLeft-8))<1.5
+  },kind,{polling:50})
+  const arrows=()=>p.locator('#guide .ribbon>.round').evaluateAll(b=>b.map(x=>[x.hidden,x.disabled]))
+  const seen=()=>p.locator('.tape [data-animal]').evaluateAll(b=>b.map(e=>{
+    const card=e.getBoundingClientRect(),tape=e.parentElement.getBoundingClientRect()
+    return card.left>=tape.left-1&&card.right<=tape.right+1
+  }))
+  // The fox is the last card: the tape rests at its end, with the fox beside the boar.
+  await p.waitForFunction(()=>document.querySelector('#guide [data-step="1"]').disabled,undefined,{polling:50})
+  assert.deepEqual(await arrows(),[[false,false],[false,true]],'at the end only the way back is open')
+  assert.deepEqual(await seen(),[false,false,true,true],'the chosen fox is in view')
+  await p.locator('#guide [data-step="-1"]').focus()
+  await press('Enter')
+  await parked('roe')
+  assert.deepEqual(await arrows(),[[false,false],[false,false]])
+  assert.deepEqual(await seen(),[false,true,true,false],'Enter on the arrow moves the tape by one card')
+  await p.locator('[data-animal=fox]').focus()
+  await press('Tab')
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.step),'1','the arrow after the tape follows its last card')
+  await press('Enter')
+  await p.waitForFunction(()=>document.querySelector('#guide [data-step="1"]').disabled,undefined,{polling:50})
+  assert.deepEqual(await seen(),[false,false,true,true])
+  for(const kind of ['boar','roe','hare']){
+    await select('#guide [data-step="-1"]')
+    await parked(kind)
+  }
+  assert.deepEqual(await arrows(),[[false,true],[false,false]],'at the start only the way forward is open')
+  assert.deepEqual(await seen(),[true,true,false,false])
+  for(const kind of ['roe','boar']){
+    await select('#guide [data-step="1"]')
+    await parked(kind)
+  }
+  await select('#guide [data-step="1"]')
+  // The last card ends the tape: it rests beside the one before it.
+  await p.waitForFunction(()=>document.querySelector('#guide [data-step="1"]').disabled,undefined,{polling:50})
+  assert.deepEqual(await seen(),[false,false,true,true])
+  await snap('tape-end')
+  // Wide again: every card fits, the arrows leave and nothing has scrolled.
+  await p.setViewportSize({width:1176,height:690})
+  await p.waitForFunction(()=>document.querySelector('#guide [data-step="1"]').hidden,undefined,{polling:50})
+  assert.deepEqual(await seen(),[true,true,true,true])
+  await press('Escape')
   await select('#cover [data-action=guide]')
   await select('[data-animal=opossum]')
   assert.equal(await content('#targetName'),'Опоссум')

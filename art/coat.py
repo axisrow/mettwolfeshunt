@@ -106,13 +106,3 @@ tips=Image.new('RGB',(W,H),(228,225,218))
 plate=Image.composite(tips,plate,hairs)
 plate.save('assets/opossum.webp',quality=90,method=6)
 print('assets/opossum.webp',Path('assets/opossum.webp').stat().st_size,'bytes')
-
-# The menu offers the opossum as one row apart from the four cards: a
-# head-and-shoulders icon cut out of the same plate (300 × 200 with alpha).
-cut=np.maximum.reduce([cover(body,4,1.2),cover(ear,3,1.2)])
-rgba=plate.convert('RGBA')
-rgba.putalpha(Image.fromarray(np.rint(255*cut).astype('uint8')))
-padded=Image.new('RGBA',(W+160,H),(0,0,0,0))
-padded.paste(rgba,(80,0))
-padded.crop((40,546,400,786)).resize((300,200),Image.Resampling.LANCZOS).save('art/portraits/opossum.webp',quality=90,method=6)
-print('art/portraits/opossum.webp',Path('art/portraits/opossum.webp').stat().st_size,'bytes')

@@ -90,14 +90,18 @@
     <button class="round exit" data-action="back" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
     <h2 id="guideTitle">Выберите цель</h2>
     <p>В долине есть все четыре зверя. Чутьё укажет на выбранный след. Поймать можно любого.</p>
-    <div class="animals">
-      <button data-animal="hare"><img src="PORTRAIT_hare" alt=""><kbd>1</kbd><strong>Заяц-беляк</strong><span>Петляет между деревьями. Срезайте повороты.</span></button>
-      <button data-animal="roe"><img src="PORTRAIT_roe" alt=""><kbd>2</kbd><strong>Косуля</strong><span>Быстро набирает скорость. Берегите силы для погони.</span></button>
-      <button data-animal="boar"><img src="PORTRAIT_boar" alt=""><kbd>3</kbd><strong>Кабан</strong><span>Поздно замечает волка. Подойдите без спринта.</span></button>
-      <button data-animal="fox"><img src="PORTRAIT_fox" alt=""><kbd>4</kbd><strong>Лисица</strong><span>Часто меняет направление. Прыгайте на выходе из виража.</span></button>
+    <div class="ribbon">
+      <button class="round" data-step="-1" aria-label="Предыдущие цели" hidden><svg><use href="#arrow"/></svg></button>
+      <div class="animals tape">
+        <button class="card" data-animal="hare"><img src="PORTRAIT_hare" alt=""><kbd>1</kbd><strong>Заяц-беляк</strong><span>Петляет между деревьями. Срезайте повороты.</span></button>
+        <button class="card" data-animal="roe"><img src="PORTRAIT_roe" alt=""><kbd>2</kbd><strong>Косуля</strong><span>Быстро набирает скорость. Берегите силы для погони.</span></button>
+        <button class="card" data-animal="boar"><img src="PORTRAIT_boar" alt=""><kbd>3</kbd><strong>Кабан</strong><span>Поздно замечает волка. Подойдите без спринта.</span></button>
+        <button class="card" data-animal="fox"><img src="PORTRAIT_fox" alt=""><kbd>4</kbd><strong>Лисица</strong><span>Часто меняет направление. Прыгайте на выходе из виража.</span></button>
+      </div>
+      <button class="round" data-step="1" aria-label="Следующие цели" hidden><svg><use href="#arrow"/></svg></button>
     </div>
     <button class="secondary" data-animal="auto"><kbd>0</kbd>Любая цель</button>
-    <button class="secondary" data-animal="opossum"><img src="PORTRAIT_opossum" alt="">Опоссум<small>отдельная охота</small></button>
+    <button class="card solo" data-animal="opossum"><img src="PORTRAIT_opossum" alt=""><span class="text"><strong>Опоссум</strong><span>отдельная охота</span></span></button>
   </section>
   <section id="settings" class="panel" role="dialog" aria-modal="true" aria-labelledby="prefTitle" hidden>
     <button class="round exit" data-action="back" aria-label="Закрыть"><svg><use href="#close"/></svg></button>

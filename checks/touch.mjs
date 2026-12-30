@@ -197,6 +197,44 @@ async function runManual(){
   await tap('#paused [data-action=menu]')
   console.log('Steering, sprint toggle, scent, second-finger pause, target switch, swipe, pinch, cancellation, rotation and blur passed.')
 }
+// Where the tape holds more cards than fit, a finger moves it by its arrows,
+// and it opens on the card that was chosen.
+async function tape(){
+  const next='.ribbon [data-step="1"]',back='.ribbon [data-step="-1"]'
+  if(!await shown(next))return
+  const state=()=>page.locator('.ribbon>.round').evaluateAll(b=>b.map(x=>[x.hidden,x.disabled]))
+  const seen=()=>page.locator('.tape [data-animal]').evaluateAll(b=>b.map(e=>{
+    const card=e.getBoundingClientRect(),tape=e.parentElement.getBoundingClientRect()
+    return card.left>=tape.left-1&&card.right<=tape.right+1
+  }))
+  const still=()=>page.evaluate(()=>new Promise(done=>{
+    const tape=document.querySelector('.tape')
+    let last=tape.scrollLeft,quiet=0
+    const clock=setInterval(()=>{
+      quiet=tape.scrollLeft===last?quiet+1:(last=tape.scrollLeft,0)
+      if(quiet>4){clearInterval(clock);done()}
+    },40)
+  }))
+  assert.deepEqual(await state(),[[false,true],[false,false]],'at the start only the way forward is open')
+  await tap(next)
+  await still()
+  assert.deepEqual(await seen(),[false,true,true,false],'one tap moves the tape by one card')
+  await tap(next)
+  await still()
+  assert.deepEqual(await state(),[[false,false],[false,true]],'at the end only the way back is open')
+  assert.deepEqual(await seen(),[false,false,true,true])
+  await snap('tape-end')
+  // A card that the tape has reached is chosen like any other.
+  await tap('[data-animal=fox]')
+  assert.equal(await label('#targetName'),'Лисица')
+  await tap('.targetChoice')
+  assert.deepEqual(await seen(),[false,false,true,true],'the tape opens on the chosen card')
+  await tap(back)
+  await tap(back)
+  await still()
+  assert.deepEqual(await seen(),[true,true,false,false])
+  console.log('The tape of targets moves by its arrows to its end and back, and opens on the chosen card.')
+}
 try{
   const time=()=>{
     let now=1000,queue=[]
@@ -229,6 +267,7 @@ try{
   await tap('#settings .exit')
   await tap('.targetChoice')
   await snap('targets')
+  await tape()
   await tap('[data-animal=hare]')
   await seed(0)
   await tap('#start')
