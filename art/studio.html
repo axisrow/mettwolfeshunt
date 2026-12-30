@@ -46,6 +46,17 @@
     .controls span{flex:1}
     #quarry{display:inline-flex;align-items:center;gap:12px;margin:0 0 16px;font-weight:600;color:#c5d2d9;font-size:14px}
     #quarry select{min-width:9em}
+    #shot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+    #shot[hidden]{display:none}
+    #shot #quarry{margin:0}
+    #detail{display:flex;align-items:center;gap:8px;white-space:nowrap}
+    #detail svg{height:16px;width:16px}
+    #detail[aria-pressed=true]{background:#e5b371;color:#101b22}
+    #back{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+    #back nav{display:flex;align-items:center;gap:18px;color:#c5d2d9;font-size:14px}
+    #back nav a:last-child{font-weight:680;color:#f8c685}
+    @media(max-width:480px){#shot{gap:7px}#shot #quarry{gap:6px;font-size:12px}#shot select,#detail{font-size:12px;padding:8px 7px}#detail{gap:5px}}
+    @media(max-width:398px){#detail svg{display:none}#shot #quarry{font-size:0;gap:0}#back nav{font-size:13px}}
     #sourceLinks{display:flex;flex-wrap:wrap;gap:7px 21px;align-items:center;color:#eab97a;font-size:13px;margin-top:12px}
     #sourceLinks span{color:#c4cfdb}
     p{margin:20px 0 0;color:#a6bbc9;font-size:14px;max-width:76ch}
@@ -54,7 +65,10 @@
   </style>
 </head>
 <body><main>
-  <small><a href="https://www.youtube.com/@mreflow" target="_blank" rel="noopener noreferrer" lang="en">Matt Wolfe's AI Animal Channel</a></small>
+  <div id="back">
+    <small><a href="https://www.youtube.com/@mreflow" target="_blank" rel="noopener noreferrer" lang="en">Matt Wolfe's AI Animal Channel</a></small>
+    <nav aria-label="Игра и запись"><a id="film" href="../pursuit/">Погоня</a><a id="changes" href="../comparison/#face">До и после</a><a id="launch" href="../">Играть</a></nav>
+  </div>
   <div id="modes">
     <h1>Анимации животных</h1>
     <div><button id="original" aria-pressed="true">Исходники</button><button id="game" aria-pressed="false">В игре</button><button id="pair" class="link" aria-pressed="false">Сравнить</button></div>
@@ -63,9 +77,12 @@
     <label>Движение<select id="action"><option>Волк · Галоп</option><option>Волк · Шаг и рысь</option><option>Волк · Бросок</option><option>Волк · Кормление</option><option>Заяц · Бег</option><option>Косуля · Бег</option><option>Лисица · Бег</option></select></label>
     <small>Общая шкала времени</small>
   </div>
-  <label id="quarry" hidden>Добыча
-    <select id="animal"><option value="hare">Заяц-беляк</option><option value="roe">Косуля</option><option value="boar">Кабан</option><option value="fox">Лисица</option></select>
-  </label>
+  <div id="shot" hidden>
+    <label id="quarry">Добыча
+      <select id="animal"><option value="hare">Заяц-беляк</option><option value="roe">Косуля</option><option value="boar">Кабан</option><option value="fox">Лисица</option></select>
+    </label>
+    <button id="detail" aria-pressed="false" aria-controls="compare"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.3"/><path d="m13 13 5 5M5 8h6M8 5v6"/></svg>Крупный план</button>
+  </div>
   <div id="compare">
     <section>
       <header><span>Волк</span><select aria-label="Движение волка">
@@ -91,7 +108,7 @@
     <span></span><button id="support" aria-pressed="false" hidden>Опора лап</button><button id="rig" aria-pressed="false" hidden>Скелет</button><button id="reset">Вид сбоку</button>
   </div>
   <p id="notes">Потяните мышью, чтобы повернуть камеру. Пробел останавливает воспроизведение. Обе записи сделаны с исходных скелетов в Blender, 24 кадра в секунду. Масштаб животных подобран для сравнения. Обе работы доступны по лицензии CC0.</p>
-  <p hidden id="help">Потяните мышью, чтобы повернуть камеру. Пробел ставит просмотр на паузу. Включите скелет или опору лап для разбора бега. Жёлтым отмечены левые лапы, голубым — правые. Масштаб подобран для сравнения поз.</p>
+  <p hidden id="help">Потяните мышью, чтобы повернуть камеру. В крупном плане она следует за головой, колесо меняет масштаб. «Вид сбоку» возвращает оба окна к общему плану. Пробел ставит просмотр на паузу. Для разбора бега включите скелет или опору лап. Жёлтым отмечены левые лапы, голубым — правые.</p>
   <p hidden id="hint">Слева показан исходник, справа — игровая модель. Поворачивайте их мышью или тяните любой ползунок. Два окна показывают одну и ту же долю цикла при скорости игровой модели. У исходника и игровой модели моменты касаний могут различаться.</p>
   <p hidden id="supportNote">Полоса показывает время опоры лапы в игровом цикле. Когда белая линия пересекает полосу, лапа стоит на земле.</p>
   <div id="sourceLinks"><span>Материалы для разбора</span>

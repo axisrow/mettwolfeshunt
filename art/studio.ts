@@ -15,6 +15,13 @@ const quarry=byId('animal') as HTMLSelectElement
 const pairMap=[[0,0,0],[0,1,1],[0,3,2],[0,4,4],[1,0,0],[2,0,0],[4,0,0]]
 let paired=false,progression=0
 const rigView={yaw:0,pitch:.076}
+const detail=byId('detail')
+let portrait=false
+function closeUp(on:boolean){
+  portrait=on
+  detail.setAttribute('aria-pressed',String(on))
+  dirty=true
+}
 let dirty=true
 const texture=new T.TextureLoader().load('data:image/png;base64,'+window.data.tex,()=>dirty=true)
 texture.colorSpace=T.SRGBColorSpace
@@ -151,7 +158,12 @@ function stage(kind:Species){
     obj.visible=!showGame
   }
   const target=new T.Vector3()
-  function draw(view:T.WebGLRenderer,action:number,phase:number,yaw:number,pitch:number){
+  const [height,centreY,centreZ]={
+    wolf:[.426,.029,-.094],hare:[.235,.046,-.036],fox:[.235,.028,-.045],
+    roe:[.41,.069,-.031],boar:[.471,.044,-.055]
+  }[kind]
+  const headRotation=new T.Quaternion()
+  function draw(view:T.WebGLRenderer,action:number,phase:number,yaw:number,pitch:number,zoom:number){
     const canvas=view.domElement
     const {n,data}=get(action)
     const t=phase*n
@@ -177,7 +189,11 @@ function stage(kind:Species){
       visible.needsUpdate=true
       geo.computeVertexNormals()
     }
-    shadow(showGame)
+    const near=portrait&&showGame&&!paired
+    // At a downward head angle a skull-tracking camera can see the grid
+    // from underneath. Only full-body views need a contact plane.
+    ground.visible=line.visible=!near
+    shadow(showGame&&!near)
     const w=canvas.clientWidth,h=canvas.clientHeight,pr=Math.min(devicePixelRatio,1.5)
     if(w>0 && (canvas.width!==Math.round(w*pr)||canvas.height!==Math.round(h*pr)))view.setSize(Math.round(w*pr),Math.round(h*pr),false)
     const jumping=action===(wolf?2:1)
@@ -186,10 +202,19 @@ function stage(kind:Species){
     const scale=showGame?(stepping?2.68:extra?selected==='hare'?2.50:3.26:width):extent
     target.z=stepping?-.24:extra?(selected==='hare'?-.06:-.31):0
     if(showGame)target.y={wolf:.523,hare:.218,roe:.577,boar:.406,fox:.258}[kind]
-    const size=Math.max(scale,(!showGame&&jumping?.71:.54)*scale*w/h)
+    const size=near?height*w/h/zoom:Math.max(scale,(!showGame&&jumping?.71:.54)*scale*w/h)
     cam.left=-(cam.right=size*.5)
     cam.bottom=-(cam.top=size*h/w*.5)
-    cam.position.set(Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch),Math.sin(yaw)*Math.cos(pitch)).multiplyScalar(extent*2).add(target)
+    cam.position.set(Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch),Math.sin(yaw)*Math.cos(pitch))
+    if(near){
+      // Follow the skull in the current pose, including when seeking in
+      // reverse or stepping through a turn. Keep the world vertical up.
+      const skull=actor.bones[4]
+      target.set(0,centreY,centreZ).applyMatrix4(skull.matrixWorld)
+      skull.getWorldQuaternion(headRotation)
+      cam.position.applyQuaternion(headRotation)
+    }
+    cam.position.multiplyScalar(extent*2).add(target)
     cam.lookAt(target)
     cam.updateProjectionMatrix()
     view.render(scene,cam)
@@ -249,17 +274,19 @@ function player(panel:HTMLElement,index:number){
   const view=new T.WebGLRenderer({canvas,antialias:true,alpha:false})
   const stages:ReturnType<typeof stage>[]=[]
   const camera={yaw:0,pitch:.076}
+  const face={yaw:-1.03,pitch:.035,zoom:1}
+  const viewAngles=()=>paired?rigView:portrait?face:camera
   let id=index,phase=0,drag=false,showGame=false
   const current=()=>stages[id]
   const action=()=>paired?pairMap[compare.selectedIndex][index+1]:choice.selectedIndex
   const count=()=>current().counts(action())
-  function mode(game:boolean){
+  function mode(game:boolean,keepPose=false){
     id=paired?pairMap[compare.selectedIndex][0]:game&&index===1?species.indexOf(quarry.value as PreyKind):index
     stages[id]??=stage(species[id])
     const animal=current()
     showGame=paired?index===1:game
     animal.mode(showGame)
-    phase=0
+    if(!keepPose)phase=0
     choice.hidden=paired
     choice.innerHTML=showGame?animal.actions.map(a=>'<option>'+a.name+'</option>').join(''):options
     label.hidden=!paired
@@ -279,11 +306,18 @@ function player(panel:HTMLElement,index:number){
   canvas.onlostpointercapture=()=>drag=false
   canvas.onpointermove=e=>{
     if(!drag)return
-    const v=paired?rigView:camera
+    const v=viewAngles()
     v.yaw+=e.movementX*.012
-    v.pitch=T.MathUtils.clamp(v.pitch+e.movementY*.009,.0,1.45)
+    if(portrait)v.yaw=T.MathUtils.clamp(v.yaw,-Math.PI,0)
+    v.pitch=T.MathUtils.clamp(v.pitch+e.movementY*.009,portrait?-.39:0,portrait?.69:1.45)
     dirty=true
   }
+  canvas.addEventListener('wheel',e=>{
+    if(!portrait||e.ctrlKey)return
+    e.preventDefault()
+    face.zoom=T.MathUtils.clamp(face.zoom*Math.exp(-e.deltaY*.0017),.68,2.4)
+    dirty=true
+  },{passive:false})
   progress.oninput=()=>{
     playing(false)
     if(paired)progression=Number(progress.value)
@@ -292,17 +326,22 @@ function player(panel:HTMLElement,index:number){
   choice.onchange=()=>{phase=0;playing(true);choice.blur()}
   function render(dt:number){
     const n=count(),key=action()
-    const {yaw,pitch}=paired?rigView:camera
+    const {yaw,pitch}=viewAngles()
     if(paired)phase=progression
     else if(active)phase=(phase+dt*Number(rate.value)*(showGame?1/current().actions[key].seconds:24/n))%1
-    current().draw(view,key,phase,yaw,pitch)
+    current().draw(view,key,phase,yaw,pitch,face.zoom)
     support(species[id],key,phase,showGame)
     progress.value=String(phase)
     out.textContent=paired?Math.round(100*phase)+' %':Math.floor(.001+phase*n)+' / '+n
   }
   return {render,mode,canChart(){return showGame&&current().actions[action()].loop},
     chartVisible(){return !panel.querySelector<HTMLElement>('.contact')!.hidden},
-    reset(){camera.yaw=0;camera.pitch=.076},
+    rest(){
+      choice.value='Покой'
+      // Start on an exact frame at which none of the five animals blinks.
+      phase=.25
+    },
+    reset(){camera.yaw=0;camera.pitch=.076;face.yaw=-1.03;face.pitch=.035;face.zoom=1},
     step(d:number){
       const n=count()
       phase=((Math.round(phase*n)+d+n)%n)/n
@@ -310,6 +349,11 @@ function player(panel:HTMLElement,index:number){
 }
 
 async function main(){
+  if(location.protocol==='file:'||location.pathname.endsWith('/Motion.html')){
+    byId('film').setAttribute('href','Pursuit.html')
+    byId('changes').setAttribute('href','Comparison.html#face')
+    byId('launch').setAttribute('href','../dist/index.html')
+  }
   await pending
   const players=Array.from(document.querySelectorAll('section'),player)
   function mode(which:string){
@@ -317,7 +361,8 @@ async function main(){
     progression=0
     for(const id of ['game','original','pair'])byId(id).setAttribute('aria-pressed',String(which===id))
     byId('rig').hidden=byId('support').hidden=which==='original'
-    byId('quarry').hidden=which!=='game'
+    byId('shot').hidden=which!=='game'
+    if(which!=='game')closeUp(false)
     byId('notes').hidden=which!=='original'
     byId('help').hidden=which!=='game'
     byId('hint').hidden=byId('paired').hidden=!paired
@@ -329,12 +374,18 @@ async function main(){
     document.querySelector<HTMLSelectElement>('header select')!.value='Разворот'
     rate.value='.5'
   }
+  if(location.hash==='#portrait'){
+    players.forEach(p=>p.rest())
+    closeUp(true)
+    playing(false)
+  }
+  detail.onclick=()=>closeUp(!portrait)
   for(const id of ['game','original','pair'])byId(id).onclick=()=>mode(id)
   compare.onchange=()=>{mode('pair');compare.blur()}
   quarry.onchange=()=>{
     const controls=document.querySelectorAll<HTMLSelectElement>('header select')
     const id=controls[1].selectedIndex
-    players[1].mode(true)
+    players[1].mode(true,true)
     controls[1].selectedIndex=id
     dirty=true
     quarry.blur()
@@ -355,6 +406,7 @@ async function main(){
     else for(const p of players)p.step(d)
   }
   byId('reset').onclick=()=>{
+    closeUp(false)
     players.forEach(p=>p.reset())
     rigView.yaw=0;rigView.pitch=.076
     dirty=true

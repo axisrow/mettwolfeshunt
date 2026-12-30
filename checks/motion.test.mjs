@@ -234,6 +234,15 @@ test('corneas face outwards, have no folded triangles and keep their shape throu
   }
 })
 
+test('all five close-ups start with open eyes at frame 16',()=>{
+  const h=new Hunt(forest,5)
+  for(const a of Object.values(actors)){
+    const rest=actionsFor(a.kind).findIndex(action=>action.name==='Покой')
+    sampleAction(h,a,16/64,rest)
+    assert.equal(a.lids.value,0,a.kind)
+  }
+})
+
 test('fixed length chains survive uneven snow, turns, acceleration and landing',()=>{
   for(const name of names){
     const h=new Hunt(forest,5)
