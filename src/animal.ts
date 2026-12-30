@@ -7,7 +7,7 @@ import {smooth,clamp,random,delta,bearing,mix} from './math.ts'
 import {ground} from './terrain.ts'
 import {groom,pelage} from './pelage.ts'
 import {anatomy} from './details.ts'
-import {wolfFace,wolfFeatures,lightFace} from './wolf-face.ts'
+import {faceUV,features,lightFace} from './faces.ts'
 import {Braking} from './braking.ts'
 const V=T.Vector3
 
@@ -24,7 +24,7 @@ function skin(kind:Species,low=false) {
   mesh.setAttribute('skinIndex',new T.BufferAttribute(new Uint8Array(b,off+nv*16,nv*4),4))
   mesh.setAttribute('skinWeight',new T.BufferAttribute(new Uint8Array(b,off+nv*20,nv*4),4,true))
   mesh.setIndex(new T.BufferAttribute(new Uint16Array(b,off+nv*24,ni),1))
-  if(kind==='wolf')wolfFace(mesh)
+  faceUV(mesh,kind)
   mesh.computeVertexNormals()
   return {mesh,rest}
 }
@@ -163,7 +163,7 @@ export class Creature {
     this.detailed=mesh
     this.full=material
     this.fast=new T.MeshBasicMaterial({map:tex,color:0xd9dce1})
-    if(kind==='wolf')lightFace(this.fast,maps.mask)
+    lightFace(this.fast,kind==='wolf'?maps.mask:maps.faces)
     this.mesh=new T.SkinnedMesh(mesh,material)
     this.mesh.castShadow=true
     this.mesh.receiveShadow=true
@@ -185,53 +185,8 @@ export class Creature {
     this.fur.bind(this.mesh.skeleton,new T.Matrix4())
     this.fur.normalizeSkinWeights()
     this.group.add(this.fur)
-    this.details()
+    this.eyes=features(kind,this.bones[4],this.rest[4],this.lids)
     this.appendages=anatomy(kind,this.bones,this.rest)
-  }
-  details(){
-    const hare=this.hare
-    const [s,ax,floor]={
-      wolf:[.001055,810,1000],hare:[.00046,800,1000],roe:[.00107,848,1010],
-      boar:[.000808,932,1001],fox:[.000607,699,955]
-    }[this.kind]
-    const head=this.bones[4]
-    const ell=(x:number,y:number,z:number,rx:number,ry:number,rz:number,tint:number,gloss=0)=>{
-      const obj=new T.Mesh(new T.SphereGeometry(1,20,14),new T.MeshStandardMaterial({
-        color:tint,roughness:gloss?clamp(.65-gloss*.005,.16,.51):.76}))
-      obj.receiveShadow=true
-      obj.scale.set(rz*s,ry*s,rx*s)
-      obj.position.set(z*s,(floor-y)*s,(x-ax)*s).sub(this.rest[4])
-      head.add(obj)
-      return obj
-    }
-    if(this.kind!=='wolf'&&!hare){
-      const dog=this.kind==='fox',deer=this.kind==='roe'
-      const [x,y,z,rx,ry]=dog?[158,213,62,13,10]:deer?[336,172,66,16,10]:[258,283,110,13,10]
-      if(dog)ell(42,284,0,14,12,25,0x211c1e,30)
-      else if(deer)ell(226,233,0,14,14,29,0x252326,38)
-      else ell(46,479,0,27,34,52,0x554847,15).rotation.z=.64
-      for(const sign of [-1,1]){
-        this.eyes.push(ell(x,y,z*sign,rx,ry,9,0x1e1514,45))
-        this.eyes.push(ell(x-2,y,(z+6)*sign,rx*.74,ry*.85,5,dog?0xbd6c27:0x583119,24))
-        this.eyes.push(ell(x-3,y,(z+10)*sign,dog?2.8:rx*.56,dog?6.6:5,3,0x0b0908,66))
-        this.eyes.push(ell(x-5,y-3,(z+12)*sign,1.9,1.45,1.8,0xebefff))
-        if(!dog&&!deer)ell(28,471,sign*27,12,14,9,0x130e0c)
-      }
-      return
-    }
-    if(!hare){
-      this.eyes.push(...wolfFeatures(head,this.rest[4],this.lids))
-      ell(102,308,0,53,6.1,42,0x1a1618)
-      ell(46,292,0,19,5,21,0x30292b)
-      return
-    }
-    ell(94,426,0,17,13,31,0x5b4741,28)
-    ell(104,452,0,8,16,10,0x75635c)
-    for(const sign of [-1,1]){
-      this.eyes.push(ell(200,327,sign*121,22,18,17,0x4a2d17,57))
-      this.eyes.push(ell(199,327,sign*131,15,12,9,0x141519,72))
-      this.eyes.push(ell(192,318,sign*137,4,3,2,0xeeeeff))
-    }
   }
   motion=new Locomotion()
   private braking?:Braking
@@ -621,15 +576,9 @@ export class Creature {
       this.braking??=new Braking()
       this.braking.apply(hunt,b,r,this.group,flat,(i,j,x)=>this.lane(i,j,x))
     }
-    if(wolf){
-      this.lids.value=smooth(.98,.999,Math.cos(t*1.67+.55*Math.sin(t*.92)))
-    }else{
-      const blink=feeding?1-.996*settle:1-.92*smooth(.976,.999,Math.cos(t*1.67))
-      for(const e of this.eyes){
-        if(!e.userData.height)e.userData.height=e.scale.y
-        e.scale.y=e.userData.height*blink
-      }
-    }
+    const gaze=t+({wolf:0,hare:1.04,roe:2.33,fox:.53,boar:1.76})[kind]
+    const blink=smooth(.98,.999,Math.cos(gaze*1.67+.55*Math.sin(gaze*.92)))
+    this.lids.value=feeding&&!wolf?mix(blink,1,settle):blink
     this.group.updateMatrixWorld(true)
     this.mouth.set(0,-.077,-.212).applyMatrix4(this.bones[4].matrixWorld)
   }

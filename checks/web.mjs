@@ -13,7 +13,7 @@ const pathFor=key=>manifest[key].url.slice(1)
 const keyFor=new Map(Object.keys(manifest).map(key=>[pathFor(key),key]))
 const required=Object.keys(manifest).filter(key=>!key.endsWith('.mp3')&&!key.endsWith('-hd.webp'))
 const detailed=Object.keys(manifest).filter(key=>key.endsWith('-hd.webp'))
-assert.deepEqual(detailed.toSorted(),['fibre-hd.webp','gneiss-hd.webp','ice-hd.webp','mask-hd.webp'])
+assert.deepEqual(detailed.toSorted(),['faces-hd.webp','fibre-hd.webp','gneiss-hd.webp','ice-hd.webp','mask-hd.webp'])
 const webSize=Buffer.byteLength(html)
 const total=required.reduce((sum,key)=>sum+manifest[key].bytes,0)
 assert.ok(webSize<80000)
@@ -23,7 +23,7 @@ const out='work/browser'
 mkdirSync(out,{recursive:true})
 const gate=()=>Promise.withResolvers()
 const cover=gate(),engine=gate(),audio=gate(),model=gate(),second=gate()
-const scenario2=gate(),surfaces=gate()
+const scenario2=gate(),surfaces=gate(),surfaceRequests=gate(),retried=gate()
 let mode='cold'
 const counts=new Map()
 const requests=[]
@@ -32,6 +32,10 @@ const server=createServer(async(req,res)=>{
   const path=req.url.split('?')[0],key=keyFor.get(path)??path
   counts.set(key,count(key)+1)
   requests.push(req.url)
+  if(mode==='surfaces'&&detailed.includes(key)){
+    if(detailed.every(k=>count(k)>0))surfaceRequests.resolve()
+    if(count(detailed[0])===2)retried.resolve()
+  }
   if(mode==='surfaces'&&key===detailed[0]&&count(key)===1){
     await surfaces.promise
     return res.writeHead(503).end('offline')
@@ -262,8 +266,14 @@ try{
   await start()
   await inHunt()
   await p.keyboard.press('Escape')
-  for(const k of detailed)assert.equal(count(k),1,k)
   assert.equal(await progress(),100)
+  // The playing state is independent of queued optional HTTP requests.
+  // Wait on actual server receipts, not on the time needed to compile GL.
+  const received=async (promise,reason)=>Promise.race([promise,new Promise((_,reject)=>{
+    AbortSignal.timeout(30000).addEventListener('abort',()=>reject(Error(reason)))
+  })])
+  await received(surfaceRequests.promise,'Missing optional request')
+  for(const k of detailed)assert.equal(count(k),1,k)
   surfaces.resolve()
   await p.waitForLoadState('networkidle')
   await p.waitForFunction(n=>performance.getEntriesByType('resource').filter(r=>r.name.includes('-hd-')).length>=n,detailed.length)
@@ -275,6 +285,7 @@ try{
   await p.locator('#paused [data-action=restart]').evaluate(e=>e.click())
   await inHunt()
   await p.keyboard.press('Escape')
+  await received(retried.promise,'No retry for the missing material')
   assert.equal(count(detailed[0]),2)
   for(const k of [...required,...detailed.slice(1)])assert.equal(count(k),1,k)
   assert.deepEqual(issues,[])

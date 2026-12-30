@@ -93,7 +93,9 @@ def animal(hare,light=False):
         d = smin(d,sphere(243,261,81,62,65,41),36)
         d = smin(d,sphere(466,368,88,102,128,64),55)
     else:
-        d = np.maximum(d,-sphere(200,329,139,32,27,27))
+        # A pair of rounded whisker pads, with a cleft beneath the nose.
+        d = smin(d,sphere(122,435,35,41,37,43),17)
+        d = np.maximum(d,-sphere(200,329,127,30,24,23))
     d = smin(d,loft(ear,True),20)
     if not hare:
         d = np.maximum(d,-sphere(202,79,79,24,48,20))

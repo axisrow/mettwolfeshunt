@@ -4,6 +4,7 @@ import * as T from 'three'
 import '../tools/actors.mjs'
 import {species,preyKinds,strides,fauna} from '../src/fauna.ts'
 import {Creature} from '../src/animal.ts'
+import {orbitFrame} from '../src/faces.ts'
 import {FollowCamera} from '../src/camera.ts'
 import {PlantedMarks,SnowDepth} from '../src/prints.ts'
 import {Hunt,neutral,strideTime} from '../src/hunt.ts'
@@ -174,6 +175,62 @@ test('both levels of detail share the same 29 joints and skin weights are normal
         assert.ok(Math.abs(sum-1)<.01,'sum='+sum)
       }
     }
+  }
+})
+
+test('face markings surround the eye sockets on both meshes and move with the skull',()=>{
+  for(const a of Object.values(actors)){
+    const {basis,v}=orbitFrame(a.kind)
+    for(const geo of [a.detailed,a.basic]){
+      const {faceUV,position,skinWeight,skinIndex}=geo.attributes
+      assert.equal(faceUV.count,position.count)
+      const sides=new Set()
+      for(let i=0;i<position.count;i++){
+        const x=position.getX(i)
+        const distance=Math.hypot(Math.abs(x)-v.x,position.getY(i)-v.y,position.getZ(i)-v.z)
+        if(distance>basis.z*1.6)continue
+        assert.ok(faceUV.getZ(i)>.7,a.kind+' uncovered socket')
+        assert.equal(skinIndex.getX(i),4,a.kind+' attached to neck or ear')
+        assert.ok(skinWeight.getX(i)>.99,a.kind+' eyelid drifts under flexion')
+        sides.add(Math.sign(x))
+      }
+      assert.equal(sides.size,2,a.kind+' missing landmarks')
+    }
+  }
+})
+
+test('corneas face outwards, have no folded triangles and keep their shape through a blink',()=>{
+  const h=new Hunt(forest,5)
+  for(const a of Object.values(actors)){
+    const {basis,v}=orbitFrame(a.kind)
+    assert.equal(a.eyes.length,2)
+    const lenses=a.eyes.map((lens,i)=>{
+      const {geometry:g}=lens
+      const side=i*2-1
+      const expected=new T.Vector3(v.x*side,v.y,v.z)
+      assert.equal(lens.parent,a.bones[4])
+      assert.ok(lens.position.clone().add(a.rest[4]).distanceTo(expected)<1e-6)
+      const front=new T.Vector3(side*basis.y,0,-basis.x)
+      for(let j=0;j<g.index.count;j+=3){
+        const [p,q,r]=[0,1,2].map(n=>new T.Vector3().fromBufferAttribute(g.attributes.position,g.index.getX(j+n)))
+        const normal=q.sub(p).cross(r.sub(p))
+        assert.ok(normal.dot(front)>1e-6,a.kind+' inverted or collapsed cornea')
+      }
+      return lens.scale.clone()
+    })
+    let min=1,max=0
+    for(let i=0;i<250;i++){
+      a.animate(h,i/50,true)
+      min=Math.min(min,a.lids.value)
+      max=Math.max(max,a.lids.value)
+      a.eyes.forEach((eye,n)=>assert.ok(lenses[n].equals(eye.scale)))
+    }
+    assert.equal(max,1)
+    assert.equal(min,0)
+    a.setLow(true)
+    assert.ok(a.eyes.every(eye=>!eye.visible))
+    a.setLow(false)
+    assert.ok(a.eyes.every(eye=>eye.visible))
   }
 })
 

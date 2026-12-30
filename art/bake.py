@@ -7,6 +7,7 @@ Only pelvis location and local quaternion keys are needed in Blender.
 import json
 from pathlib import Path
 import bpy
+import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 
 scene=bpy.context.scene
@@ -17,28 +18,61 @@ names=('Pelvis Lumbar Thorax Neck Skull Jaw Ear.L Ear.R TailBase TailMid TailTip
        'Scapula.L Humerus.L Radius.L Carpus.L Forepaw.L Scapula.R Humerus.R Radius.R Carpus.R Forepaw.R '
        'Femur.L Tibia.L Tarsus.L Hindpaw.L Femur.R Tibia.R Tarsus.R Hindpaw.R').split()
 
-def face_mesh(rig,face):
-    # Add the eyes and muzzle details, with rigid head weights.
-    for j,d in enumerate(face):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=16,ring_count=10)
-        obj=bpy.context.object
-        obj.name=rig.name+' detail '+str(j+1)
-        p=base@Vector(d['offset'])
-        x,y,z=d['scale']
-        for v in obj.data.vertices:
-            v.co=Vector((v.co.x*x,v.co.y*z,v.co.z*y))+p
-        for f in obj.data.polygons:
-            f.use_smooth=True
+def face_chart(animal,data):
+    # glTF has no shader for the game's feathered second projection.
+    # Use a second material with the same UVs where the mask dominates.
+    mesh=scene.objects[animal].data
+    assert len(mesh.vertices)==data['vertices']
+    weight=np.zeros((len(mesh.vertices),3))
+    for i,x,y,z,u,v,amount in data['mask']:
+        mesh.vertices[i].co=base@Vector((x,y,z))
+        weight[i]=(u,v,amount)
+    material=mesh.materials[0].copy()
+    material.name=animal.title()+' facial markings'
+    source='mask-hd' if animal=='wolf' else 'faces-hd'
+    image=bpy.data.images.load(str(Path('assets/'+source+'.webp').resolve()),check_existing=True)
+    if not image.packed_file:
+        image.pack()
+    next(n for n in material.node_tree.nodes if n.type=='TEX_IMAGE').image=image
+    mesh.materials.append(material)
+    uv=mesh.uv_layers.active.data
+    selected=0
+    for tri in mesh.polygons:
+        vs=tri.vertices
+        if sum(weight[i,2] for i in vs)<1.5 or any(weight[i,2]==0 for i in vs):
+            continue
+        tri.material_index=1
+        for loop,index in zip(tri.loop_indices,vs):
+            uv[loop].uv=weight[index,:2]
+        selected+=1
+    assert selected>50
+    mesh.update()
+
+def small_meshes(rig,details):
+    for d in details:
+        joint=names[d['joint']]
+        title=rig.name+' '+joint+' '+d['name']
+        mesh=bpy.data.meshes.new(title)
+        mesh.from_pydata([base@Vector(p) for p in d['points']],[],d['faces'])
+        mesh.update()
+        obj=bpy.data.objects.new(title,mesh)
+        bpy.context.collection.objects.link(obj)
+        for f in mesh.polygons:f.use_smooth=True
+        rgb=mesh.color_attributes.new(name='Pigment',type='FLOAT_COLOR',domain='POINT')
+        rgb.data.foreach_set('color',np.asarray(d['pigment'],dtype=np.float32).ravel())
         mat=bpy.data.materials.new(obj.name)
         mat.use_nodes=True
-        mat.diffuse_color=(*d['color'],1.)
+        mat.diffuse_color=np.mean(d['pigment'],axis=0)
         shader=mat.node_tree.nodes.get('Principled BSDF')
-        shader.inputs['Base Color'].default_value=mat.diffuse_color
-        shader.inputs['Roughness'].default_value=.29
-        obj.data.materials.append(mat)
+        attr=mat.node_tree.nodes.new('ShaderNodeVertexColor')
+        attr.layer_name=rgb.name
+        attr.location=(-400,220)
+        mat.node_tree.links.new(attr.outputs['Color'],shader.inputs['Base Color'])
+        shader.inputs['Roughness'].default_value=d['roughness']
+        mesh.materials.append(mat)
         obj.parent=rig
-        obj.vertex_groups.new(name='Skull').add(list(range(len(obj.data.vertices))),1.,'REPLACE')
-        obj.modifiers.new('Follow head','ARMATURE').object=rig
+        obj.vertex_groups.new(name=joint).add(list(range(len(mesh.vertices))),1.,'REPLACE')
+        obj.modifiers.new('Follow '+joint,'ARMATURE').object=rig
 
 def bake(rig,motion):
     act=bpy.data.actions.new(motion['name'])
@@ -121,7 +155,8 @@ for animal,data in payload['actors'].items():
     rig.animation_data.action=actions[0]
     rig.location.x=0
     rig.location.y={'wolf':-2.84,'hare':-1.22,'roe':.21,'boar':1.88,'fox':3.42}[animal]
-    face_mesh(rig,data['face'])
+    face_chart(animal,data)
+    small_meshes(rig,data['details'])
 scene.frame_start=1
 scene.frame_end=260
 scene.frame_set(4)

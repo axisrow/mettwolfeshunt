@@ -39,6 +39,40 @@ for(const kind of species){
     const actor=new Creature(kind)
     const joints=names.map(n=>scene.getObjectByName(T.PropertyBinding.sanitizeNodeName(n)))
     assert.ok(joints.every(b=>b?.isBone))
+    const rigid=[],body=[]
+    scene.traverse(m=>{
+      if(!m.isSkinnedMesh)return
+      if(m.material.map)body.push(m)
+      else rigid.push(m)
+    })
+    assert.equal(body.length,2,user+' coat and facial UV chart')
+    assert.equal(body.reduce((sum,m)=>sum+m.geometry.index.count,0),actor.detailed.index.count)
+    const parts=actor.bones.flatMap((b,joint)=>b.children.filter(m=>m.isMesh).map(mesh=>({mesh,joint})))
+    assert.equal(rigid.length,parts.length,user+' features and foot details')
+    const ref=new T.Vector3(),out=new T.Vector3()
+    for(const {mesh,joint} of parts){
+      const feature=mesh.name||(joint===4?'Whiskers':'Foot')
+      const name=kind+'Skeleton '+names[joint]+' '+feature
+      const part=rigid.find(m=>m.material.name===name)
+      assert.ok(part,name)
+      const {geometry:g}=part
+      const {color,position,skinWeight,skinIndex}=g.attributes
+      assert.ok(part.material.vertexColors&&color,name+' pigment')
+      assert.equal(g.index.count,mesh.geometry.index.count,name+' triangles')
+      const bounds=new T.Box3()
+      for(let i=0;i<position.count;i++){
+        assert.ok(skinWeight.getX(i)>.999)
+        assert.equal(part.skeleton.bones[skinIndex.getX(i)],joints[joint])
+        bounds.expandByPoint(out.fromBufferAttribute(position,i))
+      }
+      mesh.geometry.computeBoundingBox()
+      mesh.updateMatrix()
+      const original=mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrix)
+      for(const key of ['min','max']){
+        ref.copy(original[key]).add(actor.rest[joint])
+        assert.ok(bounds[key].distanceTo(ref)<.00001,name+' bound '+key)
+      }
+    }
     const actions=actionsFor(kind)
     assert.equal(animations.length,actions.length)
     const mixer=new T.AnimationMixer(scene)
