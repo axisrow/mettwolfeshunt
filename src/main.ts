@@ -4,7 +4,8 @@ import {prepareGame,prefetch,streamSurfaces} from './loading.ts'
 import {FieldAudio} from './audio.ts'
 import {FrameMeter} from './timing.ts'
 import {random,clamp,tau,bearing,delta} from './math.ts'
-import {levelNames,preyKinds,fauna,type Difficulty,type PreyKind} from './fauna.ts'
+import {levelNames,preyKinds,type Difficulty,type PreyKind} from './fauna.ts'
+import {t,readLanguage,setLanguage,translate,prey,preyObject,type Language} from './i18n.ts'
 
 const el=<E extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<E>(s)!
 const button=(name:string)=>el<HTMLButtonElement>('[data-action="'+name+'"]')
@@ -12,7 +13,7 @@ const all=(s:string)=>Array.from(document.querySelectorAll<HTMLElement>(s))
 const clock=(s:number)=>[Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')
 const cover=el('#cover'),shade=el('#shade'),screen=el<HTMLCanvasElement>('#world')
 const hud=el('#hud'),sound=new FieldAudio()
-const slider=el<HTMLInputElement>('#volume'),option=el<HTMLSelectElement>('#quality')
+const slider=el<HTMLInputElement>('#volume'),option=el<HTMLSelectElement>('#quality'),picker=el<HTMLSelectElement>('#language')
 const meter=new FrameMeter(),frameInfo=el('#frameInfo')
 const msg=el('#hint'),stamp=el('#time'),job=el('#job'),refresh=el('#scentBar i'),power=el('.bar i')
 const signal=el('#signal'),arrow=el('#signal svg'),prompt=el('#bite')
@@ -23,7 +24,16 @@ const notes={
   normal:'Обычный темп и сигнал для прыжка',
   hard:'Скорость +24% · без подсказок к прыжку'
 }
+const modes={easy:'Лёгкий режим',normal:'Обычный режим',hard:'Сложный режим'}
+// Touch devices name their on-screen controls instead of keys.
+const touchHints:Record<string,string>={
+  'Нажмите E, чтобы взять след':'Нажмите «Чутьё», чтобы взять след',
+  'Удерживайте Shift, чтобы ускориться':'Нажмите «Спринт», чтобы ускориться',
+  'Нажмите E, чтобы снова взять след':'Нажмите «Чутьё», чтобы снова взять след',
+  'Промах · Держите ↑':'Промах · Стик вверх'
+}
 let difficulty:Difficulty='easy'
+let lang:Language='ru'
 let preference:PreyKind|'auto'='auto'
 // The ordinary choice that was shown before the opossum was picked.
 let regular:PreyKind|'auto'='auto'
@@ -44,7 +54,7 @@ let firstFrame=false
 const version='sled.1'
 function save(){
   // The opossum is chosen for one hunt only. It is never remembered.
-  try{localStorage.setItem(version,JSON.stringify({quality:chosenQuality?quality:undefined,volume:sound.level,muted:sound.muted,difficulty,preference:preference==='opossum'?regular:preference}))}catch{}
+  try{localStorage.setItem(version,JSON.stringify({quality:chosenQuality?quality:undefined,volume:sound.level,muted:sound.muted,difficulty,preference:preference==='opossum'?regular:preference,lang}))}catch{}
 }
 try{
   const prefs=JSON.parse(localStorage.getItem(version)||'{}')
@@ -54,11 +64,18 @@ try{
   if(preyKinds.includes(prefs.preference))preference=prefs.preference
   regular=preference
   sound.muted=prefs.muted===true
+  lang=readLanguage(prefs.lang)
 }catch{}
-function menuOptions(){
+// The build hides the interface until the stored language has been applied, so that
+// no text is ever shown in another language first. This runs before any text is changed.
+setLanguage(lang)
+document.documentElement.classList.remove('pending')
+/** Menu text that follows the settings rather than the hunt. */
+function coverText(){
   for(const btn of all('[data-level]'))btn.setAttribute('aria-pressed',String(btn.dataset.level===difficulty))
-  el('#modeInfo').textContent=touch&&difficulty==='easy'?'Стик вверх. Прыжок по сигналу.':notes[difficulty]
-  el('#targetName').textContent=preference==='auto'?'Любая цель':fauna[preference].name
+  el('#modeInfo').textContent=t(touch&&difficulty==='easy'?'Стик вверх. Прыжок по сигналу.':notes[difficulty])
+  el('#targetName').textContent=preference==='auto'?t('Любая цель'):prey(preference)
+  if(touch)screen.setAttribute('aria-label',t('Зимняя тайга. Управляйте волком стиком слева.'))
 }
 function choose(kind:PreyKind|'auto'){
   if(round){
@@ -69,7 +86,7 @@ function choose(kind:PreyKind|'auto'){
     // alone, and the ordinary choice underneath is what the menu returns to.
     if(kind!=='opossum')regular=kind
     preference=kind
-    menuOptions()
+    coverText()
     save()
   }
   if(popup==='guide')back()
@@ -77,13 +94,16 @@ function choose(kind:PreyKind|'auto'){
 function enableTouch(){
   touch=true
   document.documentElement.classList.add('touch')
-  screen.setAttribute('aria-label','Зимняя тайга. Управляйте волком стиком слева.')
-  if(view&&!pad)pad=new engine.TouchControls(()=>hud.hidden||round?.phase!=='hunt'?null:round)
-  menuOptions()
+  if(view&&!pad){
+    pad=new engine.TouchControls(()=>hud.hidden||round?.phase!=='hunt'?null:round)
+    // The controls arrive with the forest, after the markup was translated.
+    for(const node of all('#stick,#sprint,#jump'))translate(node)
+  }
+  coverText()
 }
 if(touch)enableTouch()
 else{
-  menuOptions()
+  coverText()
   // A hybrid laptop may report the mouse as its primary pointer.
   document.addEventListener('pointerdown',e=>{
     if(!touch&&e.pointerType==='touch')enableTouch()
@@ -92,11 +112,19 @@ else{
 for(const btn of all('[data-level]'))btn.onclick=()=>{
   if(loading||round)return
   difficulty=btn.dataset.level as Difficulty
-  menuOptions()
+  coverText()
   save()
 }
 for(const btn of all('[data-animal]'))btn.onclick=()=>choose(btn.dataset.animal as typeof preference)
 option.value=chosenQuality?quality:'auto'
+picker.value=lang
+picker.onchange=()=>{
+  lang=readLanguage(picker.value)
+  save()
+  setLanguage(lang)
+  coverText()
+  volume()
+}
 function icon(name:string,symbol:string,title:string){
   const btn=button(name)
   btn.querySelector('use')!.setAttribute('href','#'+symbol)
@@ -105,9 +133,9 @@ function icon(name:string,symbol:string,title:string){
 }
 function volume(){
   if(sound.level===0)sound.muted=true
-  icon('sound',sound.muted?'muted':'sound',sound.muted?'Включить звук':'Отключить звук')
+  icon('sound',sound.muted?'muted':'sound',t(sound.muted?'Включить звук':'Отключить звук'))
   slider.value=String(sound.muted?0:Math.round(sound.level*100))
-  el('#level').textContent=slider.value+' %'
+  el('#level').textContent=slider.value+t(' %')
   sound.adjust()
 }
 volume()
@@ -121,7 +149,7 @@ slider.oninput=()=>{
 function showStats(){
   frameInfo.hidden=!view||!round
   if(frameInfo.hidden)return
-  const level={high:'Высокая',medium:'Средняя',low:'Низкая'}[quality]
+  const level=t({high:'Высокая',medium:'Средняя',low:'Низкая'}[quality])
   const rate=meter.fps
   const fps=rate===undefined?'':rate<1?' · <1 FPS':' · '+Math.round(rate)+' FPS'
   frameInfo.textContent=level+' · '+screen.width+' × '+screen.height+fps
@@ -156,6 +184,8 @@ function ui(){
   el('#toolbar').hidden=!!popup||loading||round?.phase==='feeding'
   button('pause').hidden=!playing
   button('settings').hidden=!!playing
+  // Its native list would leave the hunt running underneath.
+  picker.hidden=!!playing
   shade.hidden=!popup
   shade.classList.toggle('result',popup==='result')
   for(const p of all('#shade>section'))p.hidden=p.id!==popup
@@ -165,7 +195,7 @@ function ui(){
     el('#settings').scrollTop=0
   }
   if(popup==='paused'&&round){
-    el('#pauseNote').textContent=levelNames[difficulty]+' режим · '+fauna[round.target].name
+    el('#pauseNote').textContent=t(modes[difficulty])+' · '+prey(round.target)
     el('#paused [data-action=guide]').hidden=!playing||!!round.lunge
   }
   if(popup==='guide'){
@@ -201,8 +231,8 @@ function panel(p:string){
 function gameOver(){
   if(!round)return
   const won=round.phase==='won'
-  el('#finalTitle').textContent=won?'Добыча поймана':'Время вышло'
-  el('#finalText').textContent=won?fauna[round.target].name+' · '+clock(Math.ceil(round.elapsed))+' · Прыжков — '+round.rushes:'Добыча ушла. Попробуйте срезать путь на повороте.'
+  el('#finalTitle').textContent=t(won?'Добыча поймана':'Время вышло')
+  el('#finalText').textContent=won?prey(round.target)+' · '+clock(Math.ceil(round.elapsed))+' · '+t('Прыжков — {n}',{n:round.rushes}):t('Добыча ушла. Попробуйте срезать путь на повороте.')
   sound.update(null)
   panel('result')
 }
@@ -212,19 +242,20 @@ function fail(err:unknown,network=false){
   else console.error(err)
   button('retry').hidden=el('#error [data-action=menu]').hidden=!network
   button('reload').hidden=network
-  el('#errorTitle').textContent=network?'Загрузка прервалась':'Не удалось запустить игру'
-  el('#errorText').textContent=network?'Не удалось загрузить часть файлов. Проверьте соединение и повторите попытку.':
-    contextLost?'Браузер потерял графический контекст. Перезапустите игру.':'Проверьте поддержку WebGL 2 и аппаратное ускорение в браузере. Попробуйте обновить страницу.'
+  el('#errorTitle').textContent=t(network?'Загрузка прервалась':'Не удалось запустить игру')
+  el('#errorText').textContent=t(network?'Не удалось загрузить часть файлов. Проверьте соединение и повторите попытку.':
+    contextLost?'Браузер потерял графический контекст. Перезапустите игру.':'Проверьте поддержку WebGL 2 и аппаратное ускорение в браузере. Попробуйте обновить страницу.')
   panel('error')
 }
-const metres=(n:number)=>(n<10?n.toFixed(1).replace('.',','):Math.round(n))+' м'
+const decimal=()=>lang==='ru'?',':'.'
+const metres=(n:number)=>(n<10?n.toFixed(1).replace('.',decimal()):Math.round(n))+t(' м')
 function guidance(h:Hunt,ready:boolean){
   const easy=h.difficulty==='easy'
   pin.hidden=!easy
   course.hidden=!easy||ready||h.lunge>0
   slow.hidden=!easy||h.timeScale>=.98
   if(!easy||!view)return
-  if(!slow.hidden)factor.textContent='×'+h.timeScale.toFixed(2).replace('.',',')
+  if(!slow.hidden)factor.textContent='×'+h.timeScale.toFixed(2).replace('.',decimal())
   const point=view.marker(h)
   const turn=delta(view.angle,bearing(h.wolf,h.quarry))
   const x=(point.x+1)*innerWidth*.5,y=(1-point.y)*innerHeight*.5
@@ -258,10 +289,12 @@ function guidance(h:Hunt,ready:boolean){
   if(h.cooldown>0&&!blocked)next='Промах · Держите ↑'
   else if(h.exhausted&&!blocked)next='Сбавьте скорость'
   if(touch&&next.includes('↑'))next=!forward?'Стик вверх':h.cooldown>0?'Промах · Стик вверх':'Держите стик вверх'
-  let title='До прыжка '+metres(Math.max(gap,.1))
+  let title='До прыжка {n}'
   if(blocked)title=blocked==='rock'?'Обойдите камень':'Обойдите ель'
   else if(h.cooldown>0)title='Передышка'
   else if(close)title=steering?'Поверните к цели':'Ещё ближе'
+  title=t(title,{n:metres(Math.max(gap,.1))})
+  next=t(next)
   if(command.textContent!==title)command.textContent=title
   if(action.textContent!==next)action.textContent=next
   bar.style.transform='scaleX('+(h.cooldown>0?clamp(1-h.cooldown/.74):blocked?0:clamp(1-gap/16,.04,.97))+')'
@@ -272,10 +305,10 @@ function refreshHud(){
   const text=clock(Math.ceil(h.timeLeft-1e-8))
   if(stamp.textContent!==text)stamp.textContent=text
   el('#timer').classList.toggle('urgent',h.timeLeft<=30)
-  const label=(h.running?'Догоните ':h.gap<21?'Выследите ':'Найдите ')+fauna[h.target].acc
+  const label=t(h.running?'Догоните {prey}':h.gap<21?'Выследите {prey}':'Найдите {prey}',{prey:preyObject(h.target)})
   if(job.textContent!==label){
     job.textContent=label
-    el('#objective').setAttribute('aria-label',label+'. Сменить цель')
+    el('#objective').setAttribute('aria-label',t('{label}. Сменить цель',{label}))
   }
   power.style.transform='scaleX('+h.stamina+')'
   power.style.backgroundColor=h.exhausted?'#f8885b':''
@@ -299,8 +332,8 @@ function refreshHud(){
     else if(h.running&&h.escape<2&&!h.rushes&&!h.sprinting&&h.gap>5)hint='Удерживайте Shift, чтобы ускориться'
     else if(h.elapsed>20&&h.sniff===0&&h.gap>42&&h.elapsed%15<3)hint='Нажмите E, чтобы снова взять след'
   }
-  if(touch&&hint)hint=hint.replace('Нажмите E','Нажмите «Чутьё»').replace('Удерживайте Shift','Нажмите «Спринт»')
-    .replace('Держите ↑','Стик вверх')
+  // A touch device names its on-screen controls instead of keys.
+  hint=hint?t(touch?touchHints[hint]??hint:hint,{prey:h.hintPrey&&prey(h.hintPrey)}):''
   if(msg.textContent!==hint)msg.textContent=hint
   msg.hidden=!hint||ready||h.lunge>0||!course.hidden
 }
@@ -314,8 +347,8 @@ const stage=el('#stage'),progress=el<HTMLProgressElement>('#progress'),percent=e
 function showProgress(value:number){
   if(value===progress.value&&percent.textContent)return
   progress.value=value
-  percent.textContent=value<100?value+' %':''
-  const label=value<100?'Загружаем игру…':'Готовим текстуры…'
+  percent.textContent=value<100?value+t(' %'):''
+  const label=t(value<100?'Загружаем игру…':'Готовим текстуры…')
   if(stage.textContent!==label)stage.textContent=label
 }
 const paint=()=>new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))
@@ -325,7 +358,7 @@ async function start(){
   loading=true
   keys.clear()
   popup=''
-  if(view)stage.textContent='Готовим охоту…'
+  if(view)stage.textContent=t('Готовим охоту…')
   ui()
   sound.reset()
   try{
@@ -338,7 +371,7 @@ async function start(){
         fail(err,!!window.gameFiles)
         return
       }
-      stage.textContent='Готовим лес и зверей…'
+      stage.textContent=t('Готовим лес и зверей…')
       await paint()
       // A software-only WebGL context is common on VMs without a GPU.
       // Keep high detail on the target gaming PC and respect manual choices.
@@ -353,13 +386,13 @@ async function start(){
       forest=new engine.Forest()
       view=new engine.View(screen,forest,quality,touch)
       if(touch)enableTouch()
-      stage.textContent='Готовим первый кадр…'
+      stage.textContent=t('Готовим первый кадр…')
       await paint()
     }else await paint()
     if(contextLost)return
     const h=new engine.Hunt(forest,seed,difficulty,preference==='opossum'?['opossum']:undefined)
     if(preference!=='auto')h.pick(preference,true,false)
-    el('#modeLabel').textContent=levelNames[difficulty]+' режим'
+    el('#modeLabel').textContent=t(modes[difficulty])
     round=h
     h.landed=p=>{
       const body=p.kind==='wolf'?h.wolf:h.animals[p.kind]
@@ -386,7 +419,7 @@ async function start(){
 function menu(){
   // Leaving the separate hunt puts the ordinary choice back, unchanged.
   if(preference==='opossum')preference=regular
-  menuOptions()
+  coverText()
   save()
   round=null
   panel('')
@@ -444,7 +477,7 @@ async function perform(action:string){
   }
 }
 for(const btn of all('[data-action]'))btn.onclick=()=>void perform(btn.dataset.action!)
-document.addEventListener('fullscreenchange',()=>icon('fullscreen',document.fullscreenElement?'shrink':'expand',document.fullscreenElement?'Выйти из полноэкранного режима':'На весь экран'))
+document.addEventListener('fullscreenchange',()=>icon('fullscreen',document.fullscreenElement?'shrink':'expand',t(document.fullscreenElement?'Выйти из полноэкранного режима':'На весь экран')))
 if(!document.fullscreenEnabled)button('fullscreen').hidden=true
 shade.addEventListener('click',e=>{if(e.target===shade&&(popup==='settings'||popup==='guide'))back()})
 window.addEventListener('keydown',e=>{

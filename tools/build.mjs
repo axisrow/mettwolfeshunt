@@ -44,11 +44,18 @@ function asset(name,data){
   writeFileSync(webRoot+'/'+url,data)
   return url
 }
+// Translations do not fit under the menu's size limit. The web build ships them as
+// a cached file whose blocking tag still precedes all markup, so that no text is
+// ever shown in another language first. The offline file embeds them instead.
+// The interface stays hidden (html.pending) until the menu script has applied
+// the stored language to the markup, even when the HTML arrives in slow pieces.
+const dictionary='window.i18n='+JSON.stringify(JSON.parse(file('src/i18n.json','utf8')))+';\n'
 function page(web){
   const url=(name,mime,data)=>web?asset(name,data):'data:'+mime+';base64,'+data.toString('base64')
   const rules=fonts.map(({family,weight,subset,name,data})=>
     `@font-face{font-family:${family};src:url(${url(name,'font/woff2',data)}) format("woff2");font-weight:${weight};font-display:swap;${subset==='cyrillic'?'unicode-range:U+0400-045F,U+0490-0491,U+2116;':''}}`)
-  const head = `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Matt Wolfe's AI Animal Channel</title><link rel="icon" href="data:,"><style>${rules.join('')}${file('src/style.css','utf8')}</style></head>`
+  const i18n=web?'<script src="'+asset('i18n.js',dictionary)+'" charset="utf-8"></script>':'<script>'+dictionary.replace(/<\/script/gi,'<\\/script')+'</script>'
+  const head = `<!DOCTYPE html><html lang="ru" class="pending"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Matt Wolfe's AI Animal Channel</title><link rel="icon" href="data:,">${i18n}<style>${rules.join('')}${file('src/style.css','utf8')}</style></head>`
   const cover=url('cover.webp','image/webp',file('assets/cover.webp'))
   const markup=file('src/menu.html','utf8').replace('COVER_ART',cover)
     .replace(/PORTRAIT_(hare|roe|boar|fox|opossum)/g,(_,kind)=>url(kind+'-portrait.webp','image/webp',file('art/portraits/'+kind+'.webp')))
@@ -67,7 +74,7 @@ function page(web){
   const name=(web?webRoot:'dist')+'/index.html'
   writeFileSync(name,html)
   if(web&&Buffer.byteLength(html)>80000)throw new Error('Menu exceeded 80 kB')
-  console.log(name,Buffer.byteLength(html),'bytes')
+  console.log(name,Buffer.byteLength(html),'bytes'+(web?', '+Buffer.byteLength(dictionary)+' bytes of translations beside it':''))
 }
 page(false)
 page(true)

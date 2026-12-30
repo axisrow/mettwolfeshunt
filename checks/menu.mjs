@@ -97,20 +97,26 @@ try{
   assert.equal(await p.evaluate(()=>document.activeElement.matches('#settings .primary')),true)
   await press('Space')
   assert.ok(!await p.isVisible('#settings'))
-  for(const [width,height] of [[320,568],[360,740],[390,844],[768,1024],[568,320],[667,375],[800,600],[1024,768],[1280,720],[1440,900],[1920,1080],[2560,1080]]){
-    const name=width+'x'+height
-    await p.setViewportSize({width,height})
-    await layout(name)
-    if([320,390,568,1280].includes(width))await snap(name)
-    await p.click('#cover [data-action=guide]')
-    assert.ok(await p.isVisible('#guide'))
-    assert.ok(await p.locator('#guide').evaluate(el=>el.scrollWidth<=el.clientWidth+1),name)
-    if([320,390,1280].includes(width))await snap('guide-'+name)
-    await press('Escape')
+  // The same twelve sizes with the text lengths of each language.
+  for(const lang of ['ru','en','zh-Hans']){
+    await p.setViewportSize({width:1366,height:768})
+    await p.locator('#language').selectOption(lang)
+    const shot=name=>snap((lang==='ru'?'':lang+'-')+name)
+    for(const [width,height] of [[320,568],[360,740],[390,844],[768,1024],[568,320],[667,375],[800,600],[1024,768],[1280,720],[1440,900],[1920,1080],[2560,1080]]){
+      const name=width+'x'+height
+      await p.setViewportSize({width,height})
+      await layout(lang+' '+name)
+      if([320,390,568,1280].includes(width))await shot(name)
+      await p.click('#cover [data-action=guide]')
+      assert.ok(await p.isVisible('#guide'))
+      assert.ok(await p.locator('#guide').evaluate(el=>el.scrollWidth<=el.clientWidth+1),lang+' '+name)
+      if([320,390,1280].includes(width))await shot('guide-'+name)
+      await press('Escape')
+    }
   }
   assert.deepEqual(issues,[])
   assert.deepEqual(requests,[])
-  console.log('Offline file, channel link, persistent settings, keyboard navigation and 12 viewport sizes passed.')
+  console.log('Offline file, channel link, persistent settings, keyboard navigation and 12 viewport sizes in three languages passed.')
 }catch(e){
   await snap('failure').catch(()=>{})
   throw e

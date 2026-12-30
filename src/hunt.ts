@@ -100,7 +100,10 @@ export class Hunt {
   forest:Forest
   signal:(s:Signal)=>void=()=>{}
   landed:(p:Paw)=>void=()=>{}
+  // Hints are interface text in the source language. The interface translates
+  // them; a {prey} placeholder names the animal stored in hintPrey.
   nextHint='Чутьё поможет найти след'
+  hintPrey?:PreyKind
   hintFor=0
   constructor(forest:Forest,seed:number,difficulty:Difficulty='normal',roster?:readonly PreyKind[]){
     this.forest=forest
@@ -162,7 +165,7 @@ export class Hunt {
     return false
   }
   get canStrike(){return this.intercept(this.quarry)}
-  hint(s:string,t=2){this.nextHint=s;this.hintFor=t}
+  hint(s:string,t=2,prey?:PreyKind){this.nextHint=s;this.hintFor=t;this.hintPrey=prey}
   pick(kind:PreyKind,pin=true,announce=true){
     if(this.phase!=='hunt'||this.lunge||!this.animals[kind])return
     // A hunt with one animal keeps the target it was given. Choosing that
@@ -176,7 +179,7 @@ export class Hunt {
     this.obstruction=undefined
     if(announce){
       this.sniff=0
-      this.hint((pin?'Цель выбрана · ':'Ближайшая цель · ')+fauna[kind].name,1.3)
+      this.hint(pin?'Цель выбрана · {prey}':'Ближайшая цель · {prey}',1.3,kind)
     }
   }
   cycleTarget(){
