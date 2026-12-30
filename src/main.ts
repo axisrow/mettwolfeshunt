@@ -124,6 +124,7 @@ picker.onchange=()=>{
   setLanguage(lang)
   coverText()
   volume()
+  fullscreenIcon()
 }
 function icon(name:string,symbol:string,title:string){
   const btn=button(name)
@@ -477,7 +478,12 @@ async function perform(action:string){
   }
 }
 for(const btn of all('[data-action]'))btn.onclick=()=>void perform(btn.dataset.action!)
-document.addEventListener('fullscreenchange',()=>icon('fullscreen',document.fullscreenElement?'shrink':'expand',t(document.fullscreenElement?'Выйти из полноэкранного режима':'На весь экран')))
+// The button names the state it leads to. It is set again on every change of
+// screen or language: a switch restores the markup's tooltip, which is wrong in full screen.
+function fullscreenIcon(){
+  icon('fullscreen',document.fullscreenElement?'shrink':'expand',t(document.fullscreenElement?'Выйти из полноэкранного режима':'На весь экран'))
+}
+document.addEventListener('fullscreenchange',fullscreenIcon)
 if(!document.fullscreenEnabled)button('fullscreen').hidden=true
 shade.addEventListener('click',e=>{if(e.target===shade&&(popup==='settings'||popup==='guide'))back()})
 window.addEventListener('keydown',e=>{

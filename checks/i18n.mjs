@@ -21,7 +21,7 @@ const words={
     start:'Начать охоту',any:'Любая цель',easy:'Лёгкий',hard:'Сложный',
     note:'Держите ↑ для погони. Пробел по сигналу.',hardNote:'Скорость +24% · без подсказок к прыжку',
     place:'Северная тайга',kicker:'Зимняя охота',tagline:'Выследите и поймайте добычу за три минуты.',
-    settings:'Настройки',mute:'Отключить звук',fullscreen:'На весь экран',language:'Язык',pauseKey:'Пауза (Esc)',
+    settings:'Настройки',mute:'Отключить звук',fullscreen:'На весь экран',exitFull:'Выйти из полноэкранного режима',language:'Язык',pauseKey:'Пауза (Esc)',
     files:'Загрузка файлов игры',jump:/Пробел\s*Прыжок/,
     guide:'Выберите цель',close:'Закрыть',hare:'Заяц-беляк',roe:'Косуля',boar:'Кабан',fox:'Лисица',
     hareText:'Петляет между деревьями. Срезайте повороты.',graphics:'Графика',auto:'Авто',controls:'Управление',
@@ -31,7 +31,8 @@ const words={
     pause:'Пауза',pauseNote:'Лёгкий режим · Заяц-беляк',resume:'Продолжить',restart:'Начать заново',menu:'Главное меню',again:'Ещё раз',
     change:'. Сменить цель',timeout:'Время вышло',lost:'Добыча ушла. Попробуйте срезать путь на повороте.',missed:/Промах/,
     caught:'Добыча поймана',win:/^Заяц-беляк · \d\d:\d\d · Прыжков — \d+$/,levels:['Высокая','Средняя','Низкая'],
-    prey:{hare:'зайца',roe:'косулю',boar:'кабана',fox:'лисицу'},
+    opossum:'Опоссум',separate:'отдельная охота',hardMode:'Сложный режим',
+    prey:{hare:'зайца',roe:'косулю',boar:'кабана',fox:'лисицу',opossum:'опоссума'},
     stickNote:'Стик вверх. Прыжок по сигналу.',stickCanvas:'Зимняя тайга. Управляйте волком стиком слева.',
     left:'Слева движение',right:'Справа прыжок и чутьё',
     touchHelp:'Для погони сдвиньте левый стик вверх и удерживайте. В лёгком режиме волк сам обходит деревья и ускоряется. Когда кнопка «Прыжок» станет золотой, нажмите её.',
@@ -43,7 +44,7 @@ const words={
     start:'Start the hunt',any:'Any target',easy:'Easy',hard:'Hard',
     note:'Hold ↑ to give chase. Press Space on cue.',hardNote:'Speed +24% · no jump cues',
     place:'Northern taiga',kicker:'Winter hunt',tagline:'Track down and catch your prey within three minutes.',
-    settings:'Settings',mute:'Mute',fullscreen:'Full screen',language:'Language',pauseKey:'Pause (Esc)',
+    settings:'Settings',mute:'Mute',fullscreen:'Full screen',exitFull:'Exit full screen',language:'Language',pauseKey:'Pause (Esc)',
     files:'Downloading game files',jump:/Space\s*Jump/,
     guide:'Choose a target',close:'Close',hare:'Mountain hare',roe:'Roe deer',boar:'Wild boar',fox:'Fox',
     hareText:'Weaves between trees. Cut the corners.',graphics:'Graphics',auto:'Auto',controls:'Controls',
@@ -53,7 +54,8 @@ const words={
     pause:'Pause',pauseNote:'Easy mode · Mountain hare',resume:'Resume',restart:'Start over',menu:'Main menu',again:'Play again',
     change:'. Change target',timeout:'Time is up',lost:'The prey got away. Try cutting the corner.',missed:/Missed/,
     caught:'Prey caught',win:/^Mountain hare · \d\d:\d\d · Jumps — \d+$/,levels:['High','Medium','Low'],
-    prey:{hare:'the mountain hare',roe:'the roe deer',boar:'the wild boar',fox:'the fox'},
+    opossum:'Opossum',separate:'separate hunt',hardMode:'Hard mode',
+    prey:{hare:'the mountain hare',roe:'the roe deer',boar:'the wild boar',fox:'the fox',opossum:'the opossum'},
     stickNote:'Stick up. Jump on cue.',stickCanvas:'Winter taiga. Steer the wolf with the stick on the left.',
     left:'Left: move',right:'Right: jump and scent',
     touchHelp:'To give chase, push the left stick up and hold it. In Easy mode the wolf avoids trees and speeds up on its own. When the Jump button turns gold, tap it.',
@@ -65,7 +67,7 @@ const words={
     start:'开始狩猎',any:'任意目标',easy:'简单',hard:'困难',
     note:'按住 ↑ 追逐。看到提示按空格。',hardNote:'速度 +24% · 没有跳跃提示',
     place:'北方泰加林',kicker:'冬季狩猎',tagline:'在三分钟内追踪并捕获猎物。',
-    settings:'设置',mute:'关闭声音',fullscreen:'全屏',language:'语言',pauseKey:'暂停 (Esc)',
+    settings:'设置',mute:'关闭声音',fullscreen:'全屏',exitFull:'退出全屏',language:'语言',pauseKey:'暂停 (Esc)',
     files:'正在下载游戏文件',jump:/空格\s*跳跃/,
     guide:'选择目标',close:'关闭',hare:'雪兔',roe:'狍子',boar:'野猪',fox:'狐狸',
     hareText:'在树木间曲折穿行。抄近路截住它。',graphics:'画质',auto:'自动',controls:'操作',
@@ -75,7 +77,8 @@ const words={
     pause:'暂停',pauseNote:'简单模式 · 雪兔',resume:'继续',restart:'重新开始',menu:'主菜单',again:'再来一次',
     change:'。切换目标',timeout:'时间到',lost:'猎物跑掉了。试试在转弯处抄近路。',missed:/未命中/,
     caught:'捕获猎物',win:/^雪兔 · \d\d:\d\d · 跳跃 \d+ 次$/,levels:['高','中','低'],
-    prey:{hare:'雪兔',roe:'狍子',boar:'野猪',fox:'狐狸'},
+    opossum:'负鼠',separate:'单独狩猎',hardMode:'困难模式',
+    prey:{hare:'雪兔',roe:'狍子',boar:'野猪',fox:'狐狸',opossum:'负鼠'},
     stickNote:'摇杆向上。看到提示就跳跃。',stickCanvas:'冬季泰加林。用左侧摇杆操控狼。',
     left:'左侧移动',right:'右侧跳跃和嗅觉',
     touchHelp:'追逐时把左侧摇杆向上推并保持。简单模式下狼会自己绕开树木并加速。当「跳跃」按钮变成金色时，点按它。',
@@ -274,6 +277,23 @@ try{
     assert.equal(await attr('#toolbar [data-action=pause]','aria-label'),w.pause)
     assert.equal(await attr('#progress','aria-label'),w.files)
     assert.match(await p.locator('#legend').innerText(),w.jump)
+    // In full screen the button offers the way back. It must keep doing so after a switch.
+    const other=languages.find(x=>x!==lang)
+    await p.evaluate(()=>{
+      Object.defineProperty(document,'fullscreenElement',{configurable:true,get:()=>document.documentElement})
+      document.dispatchEvent(new Event('fullscreenchange'))
+    })
+    assert.equal(await attr('#toolbar [data-action=fullscreen]','title'),w.exitFull)
+    await p.locator('#language').selectOption(other)
+    assert.equal(await attr('#toolbar [data-action=fullscreen]','title'),words[other].exitFull,'the tooltip follows the language')
+    assert.equal(await attr('#toolbar [data-action=fullscreen]','aria-label'),words[other].exitFull,'the label follows the language')
+    await p.locator('#language').selectOption(lang)
+    assert.equal(await attr('#toolbar [data-action=fullscreen]','title'),w.exitFull)
+    await p.evaluate(()=>{
+      delete document.fullscreenElement
+      document.dispatchEvent(new Event('fullscreenchange'))
+    })
+    assert.equal(await attr('#toolbar [data-action=fullscreen]','title'),w.fullscreen)
     await clean('cover')
     assert.ok((await p.evaluate(()=>localStorage.getItem('sled.1'))).includes('"lang":"'+lang+'"'),'the choice is stored')
     await snap('menu')
@@ -435,6 +455,36 @@ try{
       await same('#modeInfo',words[other].hardNote)
       await clean('switch to '+other)
     }
+    // The opossum is a separate hunt, chosen by a row of its own.
+    await p.click('#cover [data-action=guide]')
+    await same('[data-animal=opossum]',w.opossum+w.separate)
+    await clean('guide with the opossum')
+    await p.click('[data-animal=opossum]')
+    await same('#targetName',w.opossum)
+    await p.click('#start')
+    await loadRound()
+    await hunts('opossum')
+    await same('#modeLabel',w.hardMode)
+    await clean('opossum hunt')
+    await snap('opossum')
+    // Only its own card is offered there, and key 0 cannot cancel the only target there is.
+    await p.click('#objective')
+    assert.ok(await visible('#guide'))
+    for(const kind of ['hare','roe','boar','fox','auto'])assert.ok(!await visible(`[data-animal=${kind}]`),kind+' is offered in the separate hunt')
+    assert.equal(await attr('[data-animal=opossum]','aria-pressed'),'true')
+    await p.keyboard.press('Digit0')
+    await tick(17)
+    assert.ok(await visible('#hud'))
+    await tick(1100)
+    await hunts('opossum')
+    await p.keyboard.press('Escape')
+    await same('#pauseNote',w.hardMode+' · '+w.opossum)
+    // Leaving it brings the ordinary choice back, and the opossum is never remembered.
+    await p.click('#paused [data-action=menu]')
+    await same('#targetName',w.roe)
+    assert.ok(!(await p.evaluate(()=>localStorage.getItem('sled.1'))).includes('opossum'),'the opossum is not remembered')
+    await clean('menu')
+    console.log(lang,'opossum: card, separate hunt, key 0 and return to the ordinary choice passed.')
     assert.deepEqual(errors,[],lang)
     await p.close()
   }

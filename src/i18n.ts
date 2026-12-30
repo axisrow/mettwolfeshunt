@@ -15,11 +15,12 @@ export function readLanguage(value:unknown):Language{
 /** Choose the language of t() without touching the page. */
 export function use(lang:Language){current=lang}
 
-/** Translate source text, filling {name} placeholders. A string missing from the
- * selected language falls back to English, then to the source, never to a key. */
+/** Translate source text, filling {name} placeholders. A string that is missing
+ * or empty in the selected language falls back to English, then to the source,
+ * never to a key or to nothing. */
 export function t(text:string,args?:Record<string,unknown>):string{
   const all=catalog(),entry=Object.hasOwn(all,text)?all[text]:undefined
-  const out=current==='ru'||!entry?text:entry[current==='en'?0:1]||entry[0]
+  const out=current==='ru'||!entry?text:entry[current==='en'?0:1]||entry[0]||text
   return args?out.replace(/\{(\w+)\}/g,(match,name)=>String(args[name]??match)):out
 }
 export const prey=(kind:PreyKind)=>t(fauna[kind].name)

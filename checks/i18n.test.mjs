@@ -82,10 +82,18 @@ test('a missing string falls back to English, then to the source language, never
   assert.equal(t('Только по-английски'),'Only in English')
   assert.equal(t('Число {n}',{n:3}),'Number 3')
   assert.equal(t('Число {n}',{other:3}),'Number {n}')
-  // An empty translation counts as missing as well.
+  // An empty translation counts as missing as well, whatever language it belongs to.
   globalThis.i18n={'Только по-английски':['Only in English','']}
   use('zh-Hans')
   assert.equal(t('Только по-английски'),'Only in English')
+  globalThis.i18n={'Пусто':['','数字'],'Совсем пусто':['',''],'Число {n}':['','']}
+  use('en')
+  assert.equal(t('Пусто'),'Пусто','an empty English translation falls back to the source')
+  assert.equal(t('Совсем пусто'),'Совсем пусто')
+  assert.equal(t('Число {n}',{n:3}),'Число 3')
+  use('zh-Hans')
+  assert.equal(t('Пусто'),'数字')
+  assert.equal(t('Совсем пусто'),'Совсем пусто')
   for(const lang of ['en','zh-Hans']){
     use(lang)
     assert.equal(t('Нет в словаре'),'Нет в словаре')
