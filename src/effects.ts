@@ -2,11 +2,11 @@ import * as T from 'three'
 import {type Hunt,type Paw} from './hunt.ts'
 import {type Point, dist, clamp, random, tau, smooth, offset, delta, bearing} from './math.ts'
 import {ground,ice} from './terrain.ts'
-import {fauna,type PreyKind,preyKinds} from './fauna.ts'
+import {fauna,type PreyKind} from './fauna.ts'
 import {type Creature} from './animal.ts'
 import {Spray} from './powder.ts'
 
-function stamp(kind:'wolf'|'hoof'|'boar'|'fore'|'hind'|'contact'|'halo'|'steam'){
+function stamp(kind:'wolf'|'hoof'|'boar'|'opossum'|'fore'|'hind'|'contact'|'halo'|'steam'){
   const c=document.createElement('canvas')
   c.width=c.height=128
   const g=c.getContext('2d')!
@@ -49,6 +49,10 @@ function stamp(kind:'wolf'|'hoof'|'boar'|'fore'|'hind'|'contact'|'halo'|'steam')
       toe(64+s*33,56,9,15,s*.32)
       ellipse(64+s*13,16,2,6,s*.23,'#33485caa')
     }
+  }else if(kind==='opossum'){
+    // Five splayed toes ahead of a palm, on hands and feet alike.
+    toe(64,76,27,27,0)
+    for(let i=-2;i<=2;i++)toe(64+i*17,40+Math.abs(i)*8,8,10,i*.16)
   }else{
     const hind=kind==='hind'
     toe(64,67,32,hind?48:36,0)
@@ -125,6 +129,7 @@ class Tracks {
   wolf:Decal
   hoof:Decal
   boar:Decal
+  opossum:Decal
   fore:Decal
   hind:Decal
   contact:Decal
@@ -134,11 +139,12 @@ class Tracks {
     this.wolf=new Decal(scene,'wolf',188,.78,0xc3d2e0)
     this.hoof=new Decal(scene,'hoof',230,.89,0xe5f0ff)
     this.boar=new Decal(scene,'boar',200,.93,0xd1e4f7)
+    this.opossum=new Decal(scene,'opossum',240,.9,0xd9e6f5)
     this.fore=new Decal(scene,'fore',190,.91,0xf5f8ff)
     this.hind=new Decal(scene,'hind',190,.91,0xf5f8ff)
     this.glow=new Decal(scene,'halo',200,.39,0xff8a15,true)
     this.contact=new Decal(scene,'contact',28,.58,0x1d324b)
-    this.all=[this.wolf,this.hoof,this.boar,this.fore,this.hind,this.glow,this.contact]
+    this.all=[this.wolf,this.hoof,this.boar,this.opossum,this.fore,this.hind,this.glow,this.contact]
   }
   draw(h:Hunt,wolf:Creature,actors:Record<PreyKind,Creature>,time:number,trail:Paw[]){
     for(const d of this.all)d.batch.count=0
@@ -159,6 +165,7 @@ class Tracks {
         else if(p.kind==='roe')this.hoof.push(p,p.yaw,.109+far*.045,.144+far*.063,alpha)
         else if(p.kind==='boar')this.boar.push(p,p.yaw,.169+far*.044,.186+far*.065,alpha)
         else if(p.kind==='fox')this.wolf.push(p,p.yaw,.108+far*.037,.15+far*.05,alpha)
+        else if(p.kind==='opossum')this.opossum.push(p,p.yaw,.086+far*.028,.104+far*.042,alpha)
         else if(p.foot>=2)this.hind.push(p,p.yaw,.148+far*.04,.203+far*.068,alpha)
         else this.fore.push(p,p.yaw,.101+far*.03,.131+far*.06,alpha)
       }
@@ -172,7 +179,7 @@ class Tracks {
     }
     const p=h.wolf
     this.contact.push(p,p.yaw,.94,2.1,1,.031)
-    for(const kind of preyKinds){
+    for(const kind of h.kinds){
       const actor=actors[kind],a=h.animals[kind]
       if(!actor.group.visible||dist(a,h.wolf)>35)continue
       const size=fauna[kind].scale

@@ -64,7 +64,7 @@ type Pad=[x:number,z:number,rx:number,rz:number,slope:number,pressure:number]
 // Pad centres in centimetres. The local negative Z axis is the animal's
 // forward direction. A hare leaves a long, fur-lined hind-foot depression.
 const wolf:Pad[]=[[0,2.1,3.8,3.5,0,1]]
-const fox:Pad[]=[],roe:Pad[]=[],boar:Pad[]=[]
+const fox:Pad[]=[],roe:Pad[]=[],boar:Pad[]=[],opossum:Pad[]=[]
 const fore:Pad[]=[[0,.6,3.2,4.1,0,.81]]
 const hind:Pad[]=[[0,1.3,4.1,7.2,0,.94]]
 for(const k of [-1,1]){
@@ -76,7 +76,10 @@ for(const k of [-1,1]){
   hind.push([k*2.02,-5.24,2.13,2.57,k*.17,.89])
 }
 for(const [x,z,r,h,t,a] of wolf)fox.push([x*.68,z*.67,r*.66,h*.72,t,a*.84])
-const pads={wolf,fox,roe,boar,fore,hind}
+// A plantigrade hand-like print: a palm and five splayed toes on every foot.
+opossum.push([0,1.3,2.2,2.5,0,1])
+for(const i of [-2,-1,0,1,2])opossum.push([i*1.75,-2.9+Math.abs(i)*.55,1.05,1.5,i*.2,.82])
+const pads={wolf,fox,roe,boar,opossum,fore,hind}
 
 // A step is immutable once it enters the trail. Rasterize the pads in
 // world texels just once. The depth window scrolls in whole metres so
@@ -112,7 +115,7 @@ function impress(p:Paw):Impression{
     }
   }
   const powder=smooth(-.32,.19,ice(p.x,p.z))
-  const weight=p.kind==='wolf'?1:p.kind==='hare'?.69:p.kind==='fox'?.78:1
+  const weight=p.kind==='wolf'?1:p.kind==='hare'?.69:p.kind==='fox'?.78:p.kind==='opossum'?.55:1
   return {base,offset:Int16Array.from(offset),pressure:Float64Array.from(pressure),powder,weight}
 }
 

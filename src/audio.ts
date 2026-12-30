@@ -107,7 +107,7 @@ export class FieldAudio {
       this.play('foley',(.32+.094*h.gallop)*gain,start,duration,1+Math.random()*.32,(p.foot%2-.5)*.49)
     }else if(h.elapsed-this.lastRustle>.28){
       this.lastRustle=h.elapsed
-      const rate={hare:1.52,roe:1.03,boar:.79,fox:1.35}[p.kind]
+      const rate={hare:1.52,roe:1.03,boar:.79,fox:1.35,opossum:1.3}[p.kind]
       this.play('foley',.28*clamp(1-dist(h.wolf,p)/22),4.3,.38,rate,this.direction(h,p))
     }
   }

@@ -13,9 +13,16 @@ const head={
   hare:{unit:.00046,origin:800,floor:1000,x:104,y:327,z:200,width:25,height:18.8,yaw:.99,iris:0x644127},
   roe:{unit:.00107,origin:848,floor:1010,x:54,y:172,z:333,width:16,height:10.1,yaw:1.16,iris:0x624329},
   fox:{unit:.000607,origin:699,floor:955,x:43,y:213,z:139,width:14,height:9.55,yaw:.7,iris:0xce7422},
-  boar:{unit:.000808,origin:932,floor:1001,x:99,y:283,z:256,width:11.5,height:9.7,yaw:1.1,iris:0x60391d}
+  boar:{unit:.000808,origin:932,floor:1001,x:99,y:283,z:256,width:11.5,height:9.7,yaw:1.1,iris:0x60391d},
+  opossum:{unit:.00062,origin:566,floor:1000,x:38,y:686,z:150,width:7.5,height:6.8,yaw:.55,iris:0x1a1210}
 }
 export function faceUV(geometry:T.BufferGeometry,kind:Species){
+  if(kind==='opossum'){
+    // No separate face chart: the white muzzle and the dark patch around
+    // each eye are painted on the coat itself.
+    geometry.setAttribute('faceUV',new T.BufferAttribute(new Uint16Array(geometry.attributes.position.count*4),4,true))
+    return
+  }
   if(kind!=='wolf')return preyUV(geometry,kind)
   const {x:eyeX,y:eyeY}=head.wolf
   const pos=geometry.attributes.position.clone()
@@ -140,10 +147,11 @@ function nose(kind:Species){
   }
   const nose=new T.Mesh(g,leather)
   const dimensions={
-    wolf:[29,18,23],fox:[21,13,16],hare:[16,6.6,6.4],roe:[23,14,17],boar:[48,32,25]
+    wolf:[29,18,23],fox:[21,13,16],hare:[16,6.6,6.4],roe:[23,14,17],boar:[48,32,25],opossum:[20,15,18]
   }[kind]
   if(kind==='hare')leather.color.setHex(0x775854)
   if(kind==='boar')leather.color.setHex(0x624a45)
+  if(kind==='opossum')leather.color.setHex(0xd08a84)
   nose.name=kind+' nose'
   nose.scale.fromArray(dimensions).multiplyScalar(head[kind].unit)
   return nose
@@ -222,7 +230,7 @@ function eye(side:number,lids:{value:number},kind:Species){
   // eyeball vertically would also deform its pupil and catchlight.
   material.onBeforeCompile=s=>{
     s.uniforms.closure=lids
-    s.uniforms.lidPelt={value:new T.Color({wolf:0x766354,fox:0x78452b,hare:0x948b82,roe:0x755b49,boar:0x584944}[kind])}
+    s.uniforms.lidPelt={value:new T.Color({wolf:0x766354,fox:0x78452b,hare:0x948b82,roe:0x755b49,boar:0x584944,opossum:0xd9d3c9}[kind])}
     s.vertexShader='varying vec2 eyePosition;\n'+s.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\neyePosition=uv*2.-1.;')
     s.fragmentShader='uniform float closure; uniform vec3 lidPelt; varying vec2 eyePosition;\n'+s.fragmentShader
@@ -257,7 +265,7 @@ export function features(kind:Species,bone:T.Bone,rest:T.Vector3,lids:{value:num
     bone.add(m)
     return m
   }
-  const [y,z]={wolf:[281,34],hare:[428,80],fox:[284,40],boar:[473,34],roe:[233,225]}[kind]
+  const [y,z]={wolf:[281,34],hare:[428,80],fox:[284,40],boar:[473,34],roe:[233,225],opossum:[692,22]}[kind]
   attach(nose(kind),0,y,z)
   return [-1,1].map(side=>attach(eye(side,lids,kind),s.x*side,s.y,s.z))
 }

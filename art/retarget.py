@@ -6,6 +6,8 @@ invariant. Fit contact patches, source articulation and smoothness together,
 over the entire cycle, rather than solving each frame independently.
 """
 from pathlib import Path
+import json
+import sys
 import numpy as np
 from scipy.optimize import minimize
 from scipy.interpolate import CubicSpline, PchipInterpolator
@@ -38,7 +40,9 @@ class Motion:
     def __init__(self,name):
         self.name=name
         self.hare=name=='hare'
-        self.src=np.load('work/'+name+'-actions.npz') if name!='boar' else None
+        # The boar and the opossum have calculated cycles, not filmed sources.
+        self.bare=name=='opossum'
+        self.src=np.load('work/'+name+'-actions.npz') if name not in ('boar','opossum') else None
         path='assets/'+name+'.skin'
         rest=np.fromfile(path,dtype='<f4',count=29*4,offset=12).reshape(-1,4).astype(float)
         self.parent=rest[:,0].astype(int)
@@ -50,7 +54,7 @@ class Motion:
         self.frame=np.zeros((N,31))
         self.legs=[11,16,21,25]
         self.paws=[15,20,24,28]
-        self.size={'wolf':1.,'hare':.35,'roe':.96,'boar':.80,'fox':.513}[name]
+        self.size={'wolf':1.,'hare':.35,'roe':.96,'boar':.80,'fox':.513,'opossum':.40}[name]
 
     def select(self,name):
         self.raw=self.src[name].astype(float)
@@ -88,6 +92,15 @@ class Motion:
         body to the slope of the spine and each species' range of movement."""
         x=self.frame
         x.fill(0)
+        if gait=='opossum':
+            # A low plantigrade scurry: the hind pair pushes almost together
+            # and the fore pair follows. Head and long tail stay level.
+            u=np.cos(2*np.pi*(t-.07));v=np.sin(2*np.pi*(t-.07))
+            x[:,30]=(-.014+.012*u)/self.size
+            for j,angle in enumerate([3.4*u-.4,3.6*u-.5,2.8*u-.2,3.2*v,2.4*v,2.4*v,1.4,1.4]):
+                x[:,j]=D*angle
+            for j in range(3):x[:,8+j]=D*(-7-2.4*np.sin(2*np.pi*(t-j*.07)))
+            return
         if gait=='boar':
             # Stockier animal with less flexion and more of a rolling canter.
             u=np.cos(2*np.pi*(t-.135))
@@ -135,6 +148,7 @@ class Motion:
         The film supplies the path and the distal orientation during recovery.
         Source rigs and joint limits disambiguate foreshortened joints."""
         h=self.hare
+        bare=self.bare
         p=self.legs[id]
         front=id<2
         foot=self.paws[id]
@@ -169,6 +183,12 @@ class Motion:
                          [8,-68,-20,-43,-35],[8,-71,26,-32,-53],
                          [22,-53,43,-17,-54],[32,-28,53,6,-17],[45,13,51,43,3]]
                 rear,reach,high=-.134,.129,.256
+            elif bare:
+                # A flat hand: the palm rolls from the toes to the heel and
+                # lifts heel-first. The last column stays near the horizon.
+                profile=[[46,10,55,74,10],[30,-14,22,90,0],[14,-48,-10,96,-14],[8,-56,-18,84,-24],
+                         [20,-40,26,62,-26],[36,-12,56,56,-16],[46,6,60,64,-4],[48,12,54,72,8]]
+                rear,reach,high=-.17,.20,.17
             else:
                 profile=[[44,9,43,37,0],[27,-32,25,25,0],[11,-66,-13,-10,0],
                          [4,-74,-22,-48,-46],[6,-74,-5,-63,-72],
@@ -195,6 +215,11 @@ class Motion:
                          [-19,-68,-40,-39],[-29,-66,-37,-59],
                          [4,-69,-27,-69],[40,-55,16,-42],[68,-19,43,-13]]
                 rear,reach,high=-.275,.137,.205
+            elif bare:
+                # A long sole hinges on the toes at the end of stance.
+                profile=[[52,6,80,10],[34,-18,90,0],[8,-46,116,-26],[2,-54,122,-32],
+                         [30,4,96,-26],[48,6,76,-12],[52,4,74,-2],[54,8,78,8]]
+                rear,reach,high=-.20,.16,.15
             else:
                 profile=[[51,-8,29,0],[25,-36,3,0],[-12,-60,-25,0],
                          [-29,-68,-38,-54],[-34,-68,-41,-70],
@@ -228,7 +253,7 @@ class Motion:
                 k=i+int(front)
                 rot=curve(self.rel(chain[i].replace('$',side),chain[i+1].replace('$',side)),at)
                 key[:,k]+=np.clip(rot-key[:,k],-36,36)*ratio
-        if gait in ['roe','boar']:
+        if gait in ['roe','boar'] or bare:
             swing_x=.5-.5*np.cos(np.clip((v-.14)/.7,0,1)*np.pi)
             swing_y=np.maximum(0,np.sin(v*np.pi))**1.45
         else:
@@ -266,6 +291,7 @@ class Motion:
         return join([target,y]),weight
     def solve(self,gait):
         h=self.hare
+        bare=self.bare
         spec=tracking.strides[gait]
         starts=spec['strike']
         durations=spec['stance']
@@ -288,15 +314,17 @@ class Motion:
         rules=[]
         for i,k in enumerate(self.legs):
             if i<2:
-                rules.extend([(k,k+1,-115,-19),(k+1,k+2,11,101),(k+2,k+3,-64,10),
-                              (k+3,k+4,3,111)])
+                # Plantigrade feet fold their palm or sole instead of a pastern.
+                rules.extend([(k,k+1,-115,-19),(k+1,k+2,11,101),
+                              (k+2,k+3,-10,112) if bare else (k+2,k+3,-64,10),
+                              (k+3,k+4,-30,32) if bare else (k+3,k+4,3,111)])
             else:
                 rules.extend([(k,k+1,-125 if h else -105,-10),(k+1,k+2,15,134 if h else 109),
-                              (k+2,k+3,-28 if h else -9,122)])
+                              (k+2,k+3,-72,28) if bare else (k+2,k+3,-28 if h else -9,122)])
         a,b,lo,hi=np.array(rules).T
         a=a.astype(int);b=b.astype(int)
         phi=self.phi[np.arange(29).clip(None,27)+1]
-        phi[self.paws]=82
+        phi[self.paws]=90 if bare else 82
         low=(lo-phi[b]+phi[a])*D
         high=(hi-phi[b]+phi[a])*D
         w=np.array([8,8,8,10,9,6,4,4,5,5,5]+[2.15,1.26,1.1,1.18,.92]*2+[1.4,1.5,1.2,1.1]*2+[35,28])
@@ -304,11 +332,12 @@ class Motion:
         cap=np.full((2,29),0.0)
         cap[0]=-175;cap[1]=175
         for k in (11,16):
-            cap[:,k:k+5]=np.array([[-5,57],[-84,42],[-52,83],[-76,73],[-6,103]]).T
+            cap[:,k:k+5]=(np.array([[-22,57],[-84,42],[-52,83],[45,102],[-35,20]]) if bare else
+                np.array([[-5,57],[-84,42],[-52,83],[-76,73],[-6,103]])).T
         for k in (21,25):
-            cap[:,k:k+4]=np.array([[-72 if h else -44,92 if h else 84],
-                                     [-105 if h else -97,29 if h else 14],
-                                     [-76 if h else -52,98 if h else 83],[-25,102]]).T
+            cap[:,k:k+4]=(np.array([[-44,92],[-97,29],[62,132],[-40,20]]) if bare else
+                np.array([[-72 if h else -44,92 if h else 84],[-105 if h else -97,29 if h else 14],
+                          [-76 if h else -52,98 if h else 83],[-25,102]])).T
         cap=(cap-phi)*D
         cap[0,:11]=-4;cap[1,:11]=4
         # More weight on level paws at contact and steady, natural backs.
@@ -322,8 +351,8 @@ class Motion:
         target_w[:,:,0]=(7.5+contact*63)**2/scale**2
         target_w[:,:,1]=(10.2+contact*101)**2/scale**2
         front=self.paws
-        tip=[.049,.049,.048,.048] if h else np.ones(4)*(.04 if gait=='roe' else .066)*scale
-        near=[-.009]*4 if h else np.ones(4)*-.021*scale
+        tip=[.049,.049,.048,.048] if h else np.ones(4)*(.014 if bare else (.04 if gait=='roe' else .066)*scale)
+        near=[-.009]*4 if h else np.ones(4)*(-.012 if bare else -.021*scale)
         def energy(q):
             x=q.reshape(N,31)
             r=x-ref
@@ -364,7 +393,7 @@ class Motion:
                 g[:,front]+=e*c*(ca*toe+sa*pad)
             # Check that the calcaneus never digs below the surface.
             rails=[14,19,23,27]
-            clear=np.array([.037,.037,.026,.026]) if h else np.array([.084,.084,.085,.085])*scale
+            clear=np.array([.037,.037,.026,.026]) if h else np.array([.005]*4 if bare else [.084,.084,.085,.085])*scale
             hock=np.minimum(P[:,rails,1]-clear,0)
             E+=(hock*hock*2500/scale**2).sum()
             dp[:,rails,1]+=hock*2500/scale**2
@@ -488,6 +517,14 @@ class Motion:
 def save(k,v):
     out[k]=np.round(v,5).tolist()
 if __name__=='__main__':
+    path=Path('assets/gaits.motion')
+    if len(sys.argv)>1:
+        # A calculated cycle needs no filmed capture. Recompute that one
+        # gait and merge it, leaving every other entry of the file as it is.
+        kind=sys.argv[1]
+        save(kind,Motion(kind).solve(kind))
+        path.write_text(json.dumps({**json.loads(path.read_text()),**out},separators=(',',':')))
+        sys.exit()
     wolf=Motion('wolf')
     hare=Motion('hare')
     save('trot',wolf.solve('trot'))
@@ -496,6 +533,8 @@ if __name__=='__main__':
     for species in ('roe','boar','fox'):
         creature=Motion(species)
         save(species,creature.solve(species))
+    opossum=Motion('opossum')
+    save('opossum',opossum.solve('opossum'))
     for clip,label,n in [('Idle','rest',36),('Idle_2_HeadLow','sniff',62),('Eating','eat',61),('Attack','strike',33),('Gallop_Jump','vault',45)]:
         save(label,wolf.gesture(clip,n))
     for key in ['listen','sit','feed']:
@@ -506,5 +545,5 @@ if __name__=='__main__':
         save(key+'Pose',base[None])
     save('listen',hare.gesture('Guarding',73))
     save('sit',hare.gesture('Sitting.000',88))
-    Path('assets/gaits.motion').write_text(json.dumps(out,separators=(',',':')))
+    path.write_text(json.dumps(out,separators=(',',':')))
 

@@ -51,7 +51,7 @@ function meadow(forest:Forest,rng:()=>number){
 // Lay a trail by walking a connected route from the common clearing. Probe
 // both sides of obstacles, then prefer routes with space around the endpoint.
 function branch(forest:Forest,kind:PreyKind,rng:()=>number,others:Quarry[]){
-  const [yaw,range]=kind==='fox'?[-.77,55]:kind==='boar'?[.86,44]:[.48,78]
+  const [yaw,range]=kind==='fox'?[-.77,55]:kind==='boar'?[.86,44]:kind==='opossum'?[.2,52]:[.48,78]
   let best:Point[]=[],top=-Infinity
   for(let k=0;k<28;k++){
     const theta=yaw+(rng()-.5)*.51
@@ -81,9 +81,11 @@ function branch(forest:Forest,kind:PreyKind,rng:()=>number,others:Quarry[]){
   }
   return best
 }
-export function populate(forest:Forest,seed:number,trail:Paw[]){
+// The default order fixes each animal's random stream and the trails laid
+// before it. A separate hunt passes the opossum alone.
+export function populate(forest:Forest,seed:number,trail:Paw[],kinds:readonly PreyKind[]=['hare','roe','fox','boar']){
   const animals={} as Record<PreyKind,Quarry>
-  for(const [index,kind] of (['hare','roe','fox','boar'] as const).entries()){
+  for(const [index,kind] of kinds.entries()){
     const key=(seed^Math.imul(index,18348193))|0
     const rng=random(key)
     const route=kind==='hare'?meadow(forest,rng):branch(forest,kind,rng,Object.values(animals))
@@ -94,7 +96,7 @@ export function populate(forest:Forest,seed:number,trail:Paw[]){
     for(let i=0;i<route.length-1;i++){
       const p=route[i],yaw=bearing(p,route[i+1])
       for(let foot=0;foot<4;foot++){
-        const advance=kind==='hare'?(foot>1?.21:(foot?.032:-.068)):[-.27,.24,.14,-.38][foot]
+        const advance=kind==='hare'?(foot>1?.21:(foot?.032:-.068)):kind==='opossum'?[.04,.1,-.24,-.18][foot]:[-.27,.24,.14,-.38][foot]
         const side=foot>1?spec.hip:spec.side
         const q=offset(p,yaw,advance,side*(foot%2===0?-1:1))
         if(!forest.blocked(q.x,q.z,.12))trail.push({...q,yaw,kind,foot,time:(i-route.length)*.64})
@@ -154,7 +156,7 @@ export function flee(h:Quarry,forest:Forest,w:Body,dt:number,pace=1){
   const cornering=Math.abs(turn/dt)
   const launch=1-.82*smooth(.73,1.9,Math.abs(delta(h.yaw,h.targetAngle)))
   const speed=(spec.run-smooth(1,9,h.escape)*spec.fade-cornering*.184)*(1-smooth(23,36,d)*.82)*launch*pace
-  h.speed=damp(h.speed,stopping?0:speed,stopping?6.6:h.kind==='boar'?5.4:9,dt)
+  h.speed=damp(h.speed,stopping?0:speed,stopping?6.6:h.kind==='boar'?5.4:h.kind==='opossum'?6.2:9,dt)
   const p=offset(h,h.yaw,h.speed*dt)
   forest.resolve(p,spec.size)
   const n=dist(h,p)

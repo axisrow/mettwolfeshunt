@@ -3,8 +3,9 @@ import {createHash} from 'node:crypto'
 import {readFileSync as file, writeFileSync, readdirSync, mkdirSync} from 'node:fs'
 import {extname} from 'node:path'
 
+// The document is UTF-8: keep Cyrillic as is instead of six-byte \u escapes.
 const bundle=(entry,format,web)=>build({
-  entryPoints:[entry],format,bundle:true,target:'es2022',write:false,
+  entryPoints:[entry],format,bundle:true,target:'es2022',write:false,charset:'utf8',
   minify:true,legalComments:'inline',define:{__WEB__:String(web)},metafile:true,
   loader:{'.css':'text','.html':'text'}
 })
@@ -50,7 +51,7 @@ function page(web){
   const head = `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Matt Wolfe's AI Animal Channel</title><link rel="icon" href="data:,"><style>${rules.join('')}${file('src/style.css','utf8')}</style></head>`
   const cover=url('cover.webp','image/webp',file('assets/cover.webp'))
   const markup=file('src/menu.html','utf8').replace('COVER_ART',cover)
-    .replace(/PORTRAIT_(hare|roe|boar|fox)/g,(_,kind)=>url(kind+'-portrait.webp','image/webp',file('art/portraits/'+kind+'.webp')))
+    .replace(/PORTRAIT_(hare|roe|boar|fox|opossum)/g,(_,kind)=>url(kind+'-portrait.webp','image/webp',file('art/portraits/'+kind+'.webp')))
   const payload={}
   if(web){
     const code=engine.outputFiles[0].contents

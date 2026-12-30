@@ -11,19 +11,22 @@ import {orbitFrame} from './faces.ts'
 export function groom(geo:T.BufferGeometry,kind:Species){
   const pos=geo.attributes.position,norm=geo.attributes.normal,joints=geo.attributes.skinIndex
   const fur=new Float32Array(pos.count*4)
-  const scale={wolf:1,hare:.41,fox:.62,roe:.88,boar:1.04}[kind]
+  const scale={wolf:1,hare:.41,fox:.62,roe:.88,boar:1.04,opossum:.42}[kind]
   for(let i=0;i<pos.count;i++){
     const bone=joints.getX(i)
     const tail=bone>=8&&bone<11,ear=bone===6||bone===7
     const x=pos.getX(i)/scale,y=pos.getY(i)/scale,z=pos.getZ(i)/scale
     const n=Math.abs(norm.getX(i))
     const leg=bone>=11
+    // Naked skin of an opossum: the tail past its furred root, the pinnae
+    // and the hands and feet take pigment straight from the coat.
+    const skin=kind==='opossum'&&(tail||ear||leg&&pos.getY(i)<.031)
     const neck=smooth(-.62,-.3,z)
     const legWrap=leg?smooth(.66,.38,y):0
-    const back=tail?1:Math.max(smooth(.83,.25,n),smooth(.64,.83,y)*.53)
+    const back=skin?0:tail?1:Math.max(smooth(.83,.25,n),smooth(.64,.83,y)*.53)
     // Keep facial markings around eyes, nostrils, lips and ear tips intact.
     const facial=bone===4||bone===5||ear
-    const mask=facial?Math.max(.045,smooth(.83,.23,n)*.92):back*(.55+.45*neck)
+    const mask=skin?0:facial?Math.max(.045,smooth(.83,.23,n)*.92):back*(.55+.45*neck)
     // Tangential chart deformation breaks any axial symmetry or repetition.
     const u=x+.013*Math.sin(18*z+4*y)+.0032*Math.sin(x*63+z*48-y*14)
     const haunch=smooth(.14,.46,z)*smooth(.81,.55,y)

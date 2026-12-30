@@ -80,33 +80,65 @@ boar = dict(scale=.000808,origin=(932,1001),paw=42,
  hh=[(1282,382,129),(1225,647,151),(1339,784,139),(1291,959,128)],
  eye=(258,283,112),hoof=[(565,115),(1285,128)],seams=[(324,526,375,552,565,696,768,875,919,965),
  (315,546,548,707,720,841,905,972)],face=(459,321,613,408,936,656,1270,949))
+# A low-slung marsupial: pointed white muzzle, black leathery ears, short
+# plantigrade limbs with spread digits and a long naked tail carried behind.
+# The origin sits between the hands and the splayed toes of the feet, which
+# is where skin weights change from a fore limb to a hind one.
+opossum = dict(scale=.00062,origin=(566,1000),paw=16,
+ body=[(16,690,697,6),(34,678,712,12),(62,668,726,16),(96,658,738,21),(134,648,748,30),
+  (172,640,756,38),(210,636,760,44),(246,644,764,44),(278,652,776,42),(312,654,800,50),
+  (350,664,822,58),(410,656,846,64),(480,640,852,64),(550,622,848,60),(620,612,840,56),
+  (680,614,818,50),(730,632,778,40),(764,658,730,20),(778,684,692,6)],
+ ear=[(572,227,235,4,70),(578,214,248,9,68),(590,202,260,13,64),(608,196,266,15,60),
+      (628,198,264,14,56),(646,208,254,12,52),(662,220,240,9,48)],
+ fore=[(676,368,452,30,30),(724,362,436,28,32),(770,376,438,22,35),(818,398,442,16,36),
+       (870,394,428,13,36),(930,382,410,12,35),(964,372,398,12,34),(982,316,386,14,32),(996,312,382,12,30)],
+ hind=[(668,618,722,26,32),(716,612,716,26,36),(770,606,694,24,41),(812,600,664,21,45),
+       (846,604,644,17,46),(890,622,656,14,46),(936,650,678,13,46),(966,656,694,13,45),
+       (982,598,704,14,44),(996,594,700,12,42)],
+ tail=[(740,640,700,30),(780,652,716,22),(860,680,728,18),(960,708,750,16),(1064,736,772,15),
+       (1160,782,814,13),(1260,822,848,11),(1340,846,862,9),(1392,856,864,6),(1408,860,862,3)],
+ head=[(672,716,0),(566,722,0),(440,732,0),(318,706,0),(236,682,0),(188,730,0),
+       (230,640,-50),(230,640,50),(756,672,0),(1064,754,0),(1376,858,0)],
+ fh=[(428,676,31),(392,742,35),(422,826,36),(376,982,33),(322,982,31)],
+ hh=[(676,726,44),(618,822,46),(678,982,45),(600,982,44)],
+ eye=(150,686,38),hoof=[(322,31),(600,44)],seams=[(690,740,724,752,846,884,930,976,340,306),
+ (724,752,846,878,930,976,620,586)],face=(268,206,352,282,612,482,634,523))
 
 def sculpt(name,light=False):
-    a={'roe':roe,'fox':fox,'boar':boar}[name]
+    a={'roe':roe,'fox':fox,'boar':boar,'opossum':opossum}[name]
     print('Lofting',name,'LOD' if light else 'full',flush=True)
     s=a['scale']
     ox,floor=a['origin']
     dark=name=='boar'
     dog=name=='fox'
+    bare=name=='opossum'
     body=loft(a['body'])
     ears=loft(a['ear'],True)
     shell=smin(body,ears,20)
     ex,ey,ez=a['eye']
-    shell=np.maximum(shell,-sphere(ex,ey,ez,17,12,10))
+    shell=np.maximum(shell,-sphere(ex,ey,ez,14 if bare else 17,10 if bare else 12,9 if bare else 10))
     if dark:
         shell=smin(shell,sphere(49,477,0,29,38,53),16)
         shell=smin(shell,sphere(268,259,78,43,17,36),12)
     elif dog:
         shell=smin(shell,sphere(54,288,0,20,19,32),12)
         shell=np.maximum(shell,-sphere(191,97,88,22,44,19))
-    else:
+    elif not bare:
         shell=smin(shell,sphere(233,236,0,17,14,34),7)
         shell=np.maximum(shell,-sphere(392,72,91,16,36,13))
-    brush=loft(a['tail'],name!='roe')
+    brush=loft(a['tail'],name in ['fox','boar'])
     legs=np.minimum(loft(a['fore'],True),loft(a['hind'],True))
     # Paired hooves and dewclaws on the ungulates. Four digital pads for the fox.
     for u,z in a['hoof']:
-        if dog:
+        if bare:
+            # Five splayed digits on a flat hand; an opposable hallux on the foot.
+            legs=smin(legs,sphere(u+22,floor-13,z,40,14,20),9)
+            for i in (-2,-1,0,1,2):
+                legs=smin(legs,sphere(u-16+abs(i)*8,floor-11,z+i*11,17,11,8),4)
+            if u>ox:
+                legs=smin(legs,sphere(u+8,floor-10,z-22,10,8,8),4)
+        elif dog:
             legs=smin(legs,sphere(u+7,floor-22,z,54,24,40),17)
             for i in [-1.5,-.5,.5,1.5]:
                 legs=smin(legs,sphere(u-33+abs(i)*7,floor-17,z+i*22,29,19,13),5)
@@ -121,7 +153,7 @@ def sculpt(name,light=False):
     vertices=[];triangles=[];layers=[]
     count=4450 if light else (22700 if dark else 24400)
     total=0
-    tf=.16 if dog else .04
+    tf=.16 if dog else .12 if bare else .04
     for i,(volume,share) in enumerate([(shell,.5-tf*.5),(brush,tf),(legs,.5-tf*.5)]):
         v,f,_,_=marching_cubes(volume,0,spacing=(step,)*3,allow_degenerate=False)
         v+=np.array([-20,-20,-268])
@@ -147,6 +179,10 @@ def sculpt(name,light=False):
     tail=layer==1
     if name=='roe':
         take(10,tail*smooth(1170,1210,x));take(9,tail*smooth(1140,1180,x))
+    elif bare:
+        # The naked tail trails almost level, so partition it by station.
+        take(10,tail*smooth(a['head'][9][0]-40,a['head'][9][0]+40,x))
+        take(9,tail*smooth(a['head'][8][0]+90,a['head'][8][0]+170,x))
     else:
         take(10,tail*smooth(a['head'][10][1]-60,a['head'][10][1]+55,y))
         take(9,tail*smooth(a['head'][9][1]-50,a['head'][9][1]+67,y))
@@ -155,7 +191,9 @@ def sculpt(name,light=False):
     for i in range(2):
         f0,f1,s0,s1,e0,e1,c0,c1,p0,p1=a['seams'][0]
         fore=((z>0)==i)*(layer==2)*(x<ox)
-        take(j+4,fore*smooth(p0,p1,y))
+        # Toes of a flat foot lie at the same height as the palm. Split by
+        # station, and only on the foot itself.
+        take(j+4,fore*smooth(p0,p1,x if bare else y)*(smooth(946,962,y) if bare else 1))
         take(j+3,fore*smooth(c0,c1,y))
         take(j+2,fore*smooth(e0,e1,y))
         take(j+1,fore*smooth(s0,s1,y))
@@ -164,7 +202,7 @@ def sculpt(name,light=False):
     for i in range(2):
         b0,b1,k0,k1,t0,t1,p0,p1=a['seams'][1]
         rear=((z>0)==i)*(layer==2)*(x>=ox)
-        take(j+3,rear*smooth(p0,p1,y))
+        take(j+3,rear*smooth(p0,p1,x if bare else y)*(smooth(946,962,y) if bare else 1))
         take(j+2,rear*smooth(t0,t1,y))
         take(j+1,rear*smooth(k0,k1,y))
         take(j,rear*smooth(b0,b1,y))
@@ -178,7 +216,7 @@ def sculpt(name,light=False):
     # sides from the same plate to eliminate a seam across the spine.
     u=x.copy()
     b=y.copy()
-    for i,table,vert in [(0,a['body'],False),(1,a['tail'],name!='roe'),(2,a['fore'],True),(3,a['hind'],True)]:
+    for i,table,vert in [(0,a['body'],False),(1,a['tail'],name in ['fox','boar']),(2,a['fore'],True),(3,a['hind'],True)]:
         use=((x>=ox)==(i==3))&(layer==2) if i>=2 else (layer==i)&(ear<.25)
         station=(y if vert else x)[use]
         key,lo,hi,r=np.array(table).T[:4]
@@ -203,6 +241,6 @@ def sculpt(name,light=False):
              uv=uv,weights=w,bones=ids,joints=joints)
 
 if __name__=='__main__':
-    for kind in ('roe','boar','fox'):
+    for kind in ('roe','boar','fox','opossum'):
         sculpt(kind)
         sculpt(kind,True)

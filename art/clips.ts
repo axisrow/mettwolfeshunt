@@ -25,7 +25,7 @@ export function actionsFor(kind:Species){
   const speed=fauna[kind].run-.7
   return [{name:'Бег',seconds:pace(kind).stride/speed,speed,loop:true},...hareActions.slice(1)]
 }
-export const actorNames={wolf:'Волк',hare:'Заяц',roe:'Косуля',boar:'Кабан',fox:'Лисица'}
+export const actorNames={wolf:'Волк',hare:'Заяц',roe:'Косуля',boar:'Кабан',fox:'Лисица',opossum:'Опоссум'}
 // The turn is driven by the same input and collision code as the down key.
 // Cache the recording so seeking is independent of the order of the frames.
 let turn:Array<{x:number,z:number,yaw:number,phase:number,speed:number,gaze:number,bend:number,follow:number}>

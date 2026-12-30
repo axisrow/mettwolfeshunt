@@ -154,8 +154,9 @@ for animal,data in payload['actors'].items():
     actions=[bake(rig,m) for m in data['motions']]
     rig.animation_data.action=actions[0]
     rig.location.x=0
-    rig.location.y={'wolf':-2.84,'hare':-1.22,'roe':.21,'boar':1.88,'fox':3.42}[animal]
-    face_chart(animal,data)
+    rig.location.y={'wolf':-2.84,'hare':-1.22,'roe':.21,'boar':1.88,'fox':3.42,'opossum':4.62}[animal]
+    # The opossum wears its markings on the coat and has no facial chart.
+    if animal!='opossum':face_chart(animal,data)
     small_meshes(rig,data['details'])
 scene.frame_start=1
 scene.frame_end=260

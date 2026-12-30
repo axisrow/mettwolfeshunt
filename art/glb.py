@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 animal=sys.argv[-1]
-prefix={'wolf':'Волк','hare':'Заяц','roe':'Косуля','boar':'Кабан','fox':'Лисица'}[animal]
+prefix={'wolf':'Волк','hare':'Заяц','roe':'Косуля','boar':'Кабан','fox':'Лисица','opossum':'Опоссум'}[animal]
 rig=bpy.data.objects[animal+'Skeleton']
 bpy.ops.object.select_all(action='DESELECT')
 bpy.context.view_layer.objects.active=rig

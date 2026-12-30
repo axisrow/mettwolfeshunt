@@ -25,6 +25,8 @@ const notes={
 }
 let difficulty:Difficulty='easy'
 let preference:PreyKind|'auto'='auto'
+// The ordinary choice that was shown before the opossum was picked.
+let regular:PreyKind|'auto'='auto'
 const keys=new Set<string>()
 let view:View|null=null,forest:Forest,round:Hunt|null=null
 let engine:typeof import('./engine.ts')
@@ -41,7 +43,8 @@ let contextLost=false
 let firstFrame=false
 const version='sled.1'
 function save(){
-  try{localStorage.setItem(version,JSON.stringify({quality:chosenQuality?quality:undefined,volume:sound.level,muted:sound.muted,difficulty,preference}))}catch{}
+  // The opossum is chosen for one hunt only. It is never remembered.
+  try{localStorage.setItem(version,JSON.stringify({quality:chosenQuality?quality:undefined,volume:sound.level,muted:sound.muted,difficulty,preference:preference==='opossum'?regular:preference}))}catch{}
 }
 try{
   const prefs=JSON.parse(localStorage.getItem(version)||'{}')
@@ -49,6 +52,7 @@ try{
   if(Number.isFinite(prefs.volume))sound.level=clamp(prefs.volume)
   if(Object.hasOwn(levelNames,prefs.difficulty))difficulty=prefs.difficulty
   if(preyKinds.includes(prefs.preference))preference=prefs.preference
+  regular=preference
   sound.muted=prefs.muted===true
 }catch{}
 function menuOptions(){
@@ -61,6 +65,9 @@ function choose(kind:PreyKind|'auto'){
     if(round.phase!=='hunt'||round.lunge)return
     round.pick(kind==='auto'?round.closest():kind,kind!=='auto')
   }else{
+    // The opossum starts a separate hunt. It is picked here, by the card
+    // alone, and the ordinary choice underneath is what the menu returns to.
+    if(kind!=='opossum')regular=kind
     preference=kind
     menuOptions()
     save()
@@ -162,8 +169,15 @@ function ui(){
     el('#paused [data-action=guide]').hidden=!playing||!!round.lunge
   }
   if(popup==='guide'){
-    const which=round?round.pinned?round.target:'auto':preference
-    for(const btn of all('[data-animal]'))btn.setAttribute('aria-pressed',String(btn.dataset.animal===which))
+    // A separate hunt offers the opossum alone, always as the chosen one.
+    const alone=!!round&&round.kinds.length<2
+    const which=alone?'opossum':round?round.pinned?round.target:'auto':preference
+    el('#guide>p').hidden=alone
+    for(const btn of all('[data-animal]')){
+      const kind=btn.dataset.animal
+      btn.hidden=!!round&&(alone?kind!=='opossum':kind==='opossum')
+      btn.setAttribute('aria-pressed',String(kind===which))
+    }
   }
   if(popup){
     const first=el('#'+popup).querySelector<HTMLElement>(
@@ -343,7 +357,7 @@ async function start(){
       await paint()
     }else await paint()
     if(contextLost)return
-    const h=new engine.Hunt(forest,seed,difficulty)
+    const h=new engine.Hunt(forest,seed,difficulty,preference==='opossum'?['opossum']:undefined)
     if(preference!=='auto')h.pick(preference,true,false)
     el('#modeLabel').textContent=levelNames[difficulty]+' режим'
     round=h
@@ -370,6 +384,10 @@ async function start(){
   }catch(e){fail(e)}
 }
 function menu(){
+  // Leaving the separate hunt puts the ordinary choice back, unchanged.
+  if(preference==='opossum')preference=regular
+  menuOptions()
+  save()
   round=null
   panel('')
   sound.update(null)
