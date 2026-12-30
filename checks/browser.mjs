@@ -154,7 +154,8 @@ try {
   assert.equal(await p.getAttribute('[data-level=easy]','aria-pressed'),'true')
   await select('#cover [data-action=guide]')
   await snap('guide')
-  assert.equal(await p.locator('#guide img').count(),4)
+  // The four cards of the ordinary valley and the separate opossum card.
+  assert.equal(await p.locator('#guide img').count(),5)
   assert.ok(await p.locator('#guide img').evaluateAll(imgs=>imgs.every(x=>x.naturalWidth>200)))
   await select('[data-animal=fox]')
   assert.equal(await content('#targetName'),'Лисица')

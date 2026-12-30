@@ -151,6 +151,10 @@ h2{font-size:clamp(34px,3vw,58px);letter-spacing:0;text-transform:uppercase;line
 #guide .animals strong{font-size:1.16em;padding-left:4px}
 #guide .animals span{font-size:.9em;color:#c9d9e5;padding:0 4px;line-height:1.51}
 #guide .secondary{margin-top:14px}
+/* The opossum is a separate hunt: one row apart from the four cards. */
+#guide [data-animal=opossum]{margin-top:8px}
+#guide [data-animal=opossum] img{height:2.4em;width:auto}
+#guide [data-animal=opossum] small{font-size:.82em;color:#c9d9e5}
 #guide [data-animal]:hover,#guide [data-animal][aria-pressed=true]{border-color:#f1bd76cc;background-color:#f1bd761f;color:#ffd492}
 #guide [data-animal][aria-pressed=true] kbd{color:#241b0f;background:var(--amber);border-color:#ffdb9d}
 .emblem{width:36px;height:36px;color:var(--amber);margin:0 0 10px}

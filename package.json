@@ -16,6 +16,7 @@
     "check:touch": "node checks/touch.mjs",
     "check:touch-layout": "node checks/touch-layout.mjs",
     "check:web": "node checks/web.mjs",
+    "check:opossum": "node checks/opossum.mjs",
     "check:motion": "node checks/studio.mjs",
     "studio": "node tools/studio.mjs",
     "poses": "node tools/poses.mjs",
