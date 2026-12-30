@@ -1,10 +1,13 @@
 import strides from './strides.json' with {type:'json'}
 import {mix,clamp,smooth} from './math.ts'
 
+// The opossum is a separate mode: it never joins preyKinds, so the ordinary
+// hunt keeps exactly the same animals, trails and odds as before.
 export const preyKinds=['hare','roe','boar','fox'] as const
-export type PreyKind=typeof preyKinds[number]
+export const lonePrey='opossum' as const
+export type PreyKind=typeof preyKinds[number]|typeof lonePrey
 export type Species='wolf'|PreyKind
-export const species=['wolf',...preyKinds] as const
+export const species=['wolf',...preyKinds,lonePrey] as const
 export const levelNames={easy:'Лёгкий',normal:'Обычный',hard:'Сложный'}
 export type Difficulty=keyof typeof levelNames
 
@@ -14,7 +17,8 @@ export const fauna={
   hare:{name:'Заяц-беляк',acc:'зайца',gait:'bound',scale:.35,size:.16,body:.26,run:9.95,fade:2.1,agility:7,turn:.89,alert:7.8,hearing:7.2,avoid:.49,fall:.111,bite:.64,side:.04,hip:.077},
   roe:{name:'Косуля',acc:'косулю',gait:'roe',scale:.96,size:.28,body:.85,run:12.25,fade:2.5,agility:3.3,turn:.46,alert:12.1,hearing:8.8,avoid:.88,fall:.193,bite:.79,side:.078,hip:.121},
   boar:{name:'Кабан',acc:'кабана',gait:'boar',scale:.8,size:.33,body:.72,run:8.96,fade:1.55,agility:2.8,turn:.31,alert:6.3,hearing:5.7,avoid:.73,fall:.191,bite:.82,side:.093,hip:.122},
-  fox:{name:'Лисица',acc:'лисицу',gait:'fox',scale:.513,size:.18,body:.47,run:10.72,fade:1.68,agility:5.7,turn:.75,alert:9.5,hearing:6.7,avoid:.57,fall:.105,bite:.68,side:.044,hip:.064}
+  fox:{name:'Лисица',acc:'лисицу',gait:'fox',scale:.513,size:.18,body:.47,run:10.72,fade:1.68,agility:5.7,turn:.75,alert:9.5,hearing:6.7,avoid:.57,fall:.105,bite:.68,side:.044,hip:.064},
+  opossum:{name:'Опоссум',acc:'опоссума',gait:'opossum',scale:.4,size:.15,body:.24,run:4.4,fade:1.6,agility:4.4,turn:.62,alert:7.4,hearing:13,avoid:.41,fall:.062,bite:.6,side:.038,hip:.06}
 } as const
 export const pace=(kind:PreyKind)=>strides[fauna[kind].gait]
 // Radians turned between two successive contacts of the same paw.
@@ -49,7 +53,8 @@ export const resting={
   hare:{center:.187,forward:.012,neck:.39,turn:1.05},
   roe:{center:.564,forward:.071,neck:1.04,turn:.80},
   boar:{center:.478,forward:.074,neck:1.26,turn:1.05},
-  fox:{center:.309,forward:.03,neck:.30,turn:.61}
+  fox:{center:.309,forward:.03,neck:.30,turn:.61},
+  opossum:{center:.15,forward:.024,neck:-.1,turn:.94}
 }
 export function stepPhase(phase:number,i:number,hare:boolean,gallop:number){
   const shift=hare?strides.bound.strike[i]:mix(strides.trot.strike[i],strides.gallop.strike[i],gallop)

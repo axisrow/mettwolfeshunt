@@ -1,7 +1,7 @@
 import {maps,fadeMaps} from './assets.ts'
 import * as T from 'three'
 import {type Hunt} from './hunt.ts'
-import {preyKinds,type PreyKind,fauna} from './fauna.ts'
+import {species,type PreyKind,fauna} from './fauna.ts'
 import {smooth,dist} from './math.ts'
 import {type Forest, ground} from './terrain.ts'
 import {Landscape,type Quality} from './landscape.ts'
@@ -40,8 +40,9 @@ export class View extends FollowCamera {
     this.land=new Landscape(this.scene,forest,quality)
     this.sky=new Weather(this.scene)
     this.wolf=new Creature()
-    this.actors=Object.fromEntries(preyKinds.map(k=>[k,new Creature(k)])) as Record<PreyKind,Creature>
-    this.scene.add(this.wolf.group,...preyKinds.map(k=>this.actors[k].group))
+    // Every animal the game can draw is built once. A hunt shows its own roster.
+    this.actors=Object.fromEntries(species.slice(1).map(k=>[k,new Creature(k)])) as Record<PreyKind,Creature>
+    this.scene.add(this.wolf.group,...Object.values(this.actors).map(a=>a.group))
     for(const animal of [this.wolf,...Object.values(this.actors)]){
       const reflected=new T.SkinnedMesh(animal.basic,animal.fast)
       reflected.bind(animal.mesh.skeleton,animal.mesh.bindMatrix)
@@ -94,9 +95,11 @@ export class View extends FollowCamera {
     fadeMaps(dt)
     this.elapsed=h.simTime
     this.wolf.animate(h,this.elapsed)
-    for(const kind of preyKinds){
-      const creature=this.actors[kind]
-      const gap=dist(h.animals[kind],h.wolf)
+    // Animals outside the current roster stay hidden between hunts.
+    for(const kind of Object.keys(this.actors) as PreyKind[]){
+      const quarry=h.animals[kind],creature=this.actors[kind]
+      if(!quarry){creature.group.visible=false;continue}
+      const gap=dist(quarry,h.wolf)
       creature.group.visible=gap<(this.quality==='low'?53:88)
       if(!creature.group.visible)continue
       const far=gap>=(this.quality==='high'?32:18)

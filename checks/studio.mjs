@@ -139,7 +139,7 @@ try{
   await p.setViewportSize({width:1320,height:840})
   if(await p.getAttribute('#rig','aria-pressed')==='true')await click('#rig')
   await p.locator('header select').first().selectOption({index:4})
-  for(const [kind,name] of [['boar','Кабан'],['roe','Косуля'],['fox','Лисица'],['hare','Заяц-беляк']]){
+  for(const [kind,name] of [['boar','Кабан'],['roe','Косуля'],['fox','Лисица'],['hare','Заяц-беляк'],['opossum','Опоссум']]){
     await p.selectOption('#animal',kind)
     assert.deepEqual(await p.locator('header span:first-child').allTextContents(),['Волк',name])
     assert.equal(await p.locator('header select').first().inputValue(),'Кормление')
@@ -161,7 +161,7 @@ try{
   assert.equal(await p.locator('#play').textContent(),'Смотреть')
   const pose=await numbers()
   assert.deepEqual(pose,['16 / 64','16 / 64'])
-  for(const kind of ['hare','roe','boar','fox']){
+  for(const kind of ['hare','roe','boar','fox','opossum']){
     await p.selectOption('#animal',kind)
     await screenshot('close-'+kind)
     assert.deepEqual(await numbers(),pose)

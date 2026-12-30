@@ -15,6 +15,10 @@ import {sampleAction,actionsFor} from '../art/clips.ts'
 
 const forest=new Forest()
 const actors=Object.fromEntries(species.map(k=>[k,new Creature(k)]))
+// Poses of every species, the opossum included, need it in the hunt's roster.
+const all=[...preyKinds,'opossum']
+// A hunt as the game builds it for that species: the opossum only ever alone.
+const den=(kind,seed,level='normal')=>new Hunt(forest,seed,level,kind==='opossum'?['opossum']:undefined)
 const {wolf,hare}=actors
 const paws=[15,20,24,28]
 const names=[...Object.keys(strides),'lunge','sit','feed','stand','transition','brake']
@@ -127,13 +131,15 @@ test('braking steps keep the elbow and hock on their own side of the leg and toe
 })
 
 test('elbows, stifles and hocks keep their bending direction in all 19 actions',()=>{
-  const h=new Hunt(forest,5)
+  const h=new Hunt(forest,5,'normal',all)
   const segment=(a,b)=>Math.atan2(a.z-b.z,a.y-b.y)
   const flex=(a,b,c)=>{
     const diff=segment(b,c)-segment(a,b)
     return Math.atan2(Math.sin(diff),Math.cos(diff))*180/Math.PI
   }
   for(const actor of Object.values(actors)){
+    // The opossum folds a flat palm or sole where the others bend a pastern.
+    const flat=actor.kind==='opossum'
     const clips=actionsFor(actor.kind)
     for(const [id,spec] of clips.entries()){
       for(let f=0;f<=320;f++){
@@ -146,13 +152,13 @@ test('elbows, stifles and hocks keep their bending direction in all 19 actions',
           const carpus=flex(p[i+2],p[i+3],p[i+4])
           assert.ok(shoulder<0&&shoulder> -125,label+' shoulder '+shoulder)
           assert.ok(elbow>0&&elbow<120,label+' elbow '+elbow)
-          assert.ok(carpus> -70&&carpus<14,label+' wrist '+carpus)
+          assert.ok(carpus>(flat?-10:-70)&&carpus<(flat?120:14),label+' wrist '+carpus)
         }
         for(const i of [21,25]){
           const stifle=flex(p[i],p[i+1],p[i+2])
           const hock=flex(p[i+1],p[i+2],p[i+3])
           assert.ok(stifle<0&&stifle>(actor.hare?-140:-115),label+' stifle '+stifle)
-          assert.ok(hock>0&&hock<(actor.hare?145:116),label+' hock '+hock)
+          assert.ok(hock>0&&hock<(actor.hare?145:flat?185:116),label+' hock '+hock)
         }
       }
     }
@@ -181,6 +187,8 @@ test('both levels of detail share the same 29 joints and skin weights are normal
 test('face markings surround the eye sockets on both meshes and move with the skull',()=>{
   for(const a of Object.values(actors)){
     const {basis,v}=orbitFrame(a.kind)
+    // The opossum carries its markings on the coat and has no face chart at all.
+    const chart=a.kind!=='opossum'
     for(const geo of [a.detailed,a.basic]){
       const {faceUV,position,skinWeight,skinIndex}=geo.attributes
       assert.equal(faceUV.count,position.count)
@@ -189,7 +197,7 @@ test('face markings surround the eye sockets on both meshes and move with the sk
         const x=position.getX(i)
         const distance=Math.hypot(Math.abs(x)-v.x,position.getY(i)-v.y,position.getZ(i)-v.z)
         if(distance>basis.z*1.6)continue
-        assert.ok(faceUV.getZ(i)>.7,a.kind+' uncovered socket')
+        assert.ok(chart?faceUV.getZ(i)>.7:faceUV.getZ(i)===0&&faceUV.getW(i)===0,a.kind+' uncovered socket')
         assert.equal(skinIndex.getX(i),4,a.kind+' attached to neck or ear')
         assert.ok(skinWeight.getX(i)>.99,a.kind+' eyelid drifts under flexion')
         sides.add(Math.sign(x))
@@ -200,7 +208,7 @@ test('face markings surround the eye sockets on both meshes and move with the sk
 })
 
 test('corneas face outwards, have no folded triangles and keep their shape through a blink',()=>{
-  const h=new Hunt(forest,5)
+  const h=new Hunt(forest,5,'normal',all)
   for(const a of Object.values(actors)){
     const {basis,v}=orbitFrame(a.kind)
     assert.equal(a.eyes.length,2)
@@ -234,8 +242,8 @@ test('corneas face outwards, have no folded triangles and keep their shape throu
   }
 })
 
-test('all five close-ups start with open eyes at frame 16',()=>{
-  const h=new Hunt(forest,5)
+test('all six close-ups start with open eyes at frame 16',()=>{
+  const h=new Hunt(forest,5,'normal',all)
   for(const a of Object.values(actors)){
     const rest=actionsFor(a.kind).findIndex(action=>action.name==='Покой')
     sampleAction(h,a,16/64,rest)
@@ -245,7 +253,7 @@ test('all five close-ups start with open eyes at frame 16',()=>{
 
 test('fixed length chains survive uneven snow, turns, acceleration and landing',()=>{
   for(const name of names){
-    const h=new Hunt(forest,5)
+    const h=new Hunt(forest,5,'normal',all)
     const actor=actorFor(name)
     const a=actor===wolf?h.wolf:h.animals[actor.kind]
     a.speed=name==='trot'?4.25:['sit','stand','feed'].includes(name)?0:9
@@ -290,7 +298,7 @@ test('fixed length chains survive uneven snow, turns, acceleration and landing',
 
 test('limbs pass clear of one another and supporting paws travel with the ground',()=>{
   for(const name of Object.keys(strides)){
-    const h=new Hunt(forest,9)
+    const h=new Hunt(forest,9,'normal',all)
     const actor=actorFor(name)
     const a=actor===wolf?h.wolf:h.animals[actor.kind]
     h.gallop=name==='trot'?0:1
@@ -317,7 +325,7 @@ test('limbs pass clear of one another and supporting paws travel with the ground
         }
       }
     }
-    assert.ok(minPass>({trot:.10,gallop:.10,bound:.055,roe:.066,boar:.075,fox:.05})[name],name+' same-side gap '+minPass)
+    assert.ok(minPass>({trot:.10,gallop:.10,bound:.055,roe:.066,boar:.075,fox:.05,opossum:.03})[name],name+' same-side gap '+minPass)
     assert.ok(slip<.004,name+' supporting paw deviation '+slip)
   }
 })
@@ -344,7 +352,7 @@ test('rest, feeding and capture poses are grounded and continuous at impact',()=
 })
 
 test('straight gaits keep their left/right timing and do not snap the paws across the body',()=>{
-  const h=new Hunt(forest,5)
+  const h=new Hunt(forest,5,'normal',all)
   for(const name of Object.keys(strides)){
     const actor=actorFor(name),n=256
     const id=name==='trot'?1:0
@@ -406,9 +414,9 @@ test('shifting into and out of a sprint never repeats a footfall or reverses its
 
 test('the muzzle reaches the captured body and each resting mesh touches the snow',()=>{
   const point=new T.Vector3()
-  for(const kind of preyKinds){
+  for(const kind of all){
     const actor=actors[kind]
-    const h=new Hunt(forest,10)
+    const h=den(kind,10)
     h.pick(kind)
     Object.assign(h.quarry,{x:h.wolf.x,z:h.wolf.z-1.6,yaw:0})
     h.attack()
@@ -435,8 +443,8 @@ test('the muzzle reaches the captured body and each resting mesh touches the sno
 
 test('each fallen animal settles its lower hooves or paws into the slope without stretching the limbs',()=>{
   const v=new T.Vector3(),go={...neutral(),up:true}
-  for(const kind of preyKinds){
-    const h=new Hunt(forest,9,'easy'),actor=actors[kind],mesh=actor.mesh
+  for(const kind of all){
+    const h=den(kind,9,'easy'),actor=actors[kind],mesh=actor.mesh
     h.pick(kind,true,false)
     let active=0
     for(let i=0;i<1100&&h.finishTime<.68;i++){
@@ -519,9 +527,9 @@ test('the Easy prompt leaves room for the four paws in the recorded approach on 
 
 test('prey push off and slow to rest continuously after breaking away',()=>{
   const dt=1/120
-  for(const kind of preyKinds){
+  for(const kind of all){
     for(const phase of [.05,.3,.55,.8]){
-      const h=new Hunt(forest,8)
+      const h=den(kind,8)
       h.pick(kind,true,false)
       const actor=actors[kind],a=h.quarry
       Object.assign(a,{...offset(h.wolf,0,4.2),yaw:0,alert:1})

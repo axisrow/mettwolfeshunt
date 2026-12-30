@@ -11,7 +11,8 @@ const forest=new Forest(),fps=60
 const actors={}
 const world=new Vector3(),rotation=new Quaternion()
 for(const kind of species){
-  const h=new Hunt(forest,5)
+  // The opossum only enters a hunt through an explicit roster.
+  const h=new Hunt(forest,5,'normal',kind==='opossum'?['opossum']:undefined)
   const actor=new Creature(kind)
   const actions=actionsFor(kind)
   // Match the exact skinned muzzle and UV landmarks of the game. The

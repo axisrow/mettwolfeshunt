@@ -14,7 +14,8 @@ const names=('Pelvis Lumbar Thorax Neck Skull Jaw Ear.L Ear.R TailBase TailMid T
  'Scapula.L Humerus.L Radius.L Carpus.L Forepaw.L Scapula.R Humerus.R Radius.R Carpus.R Forepaw.R '+
  'Femur.L Tibia.L Tarsus.L Hindpaw.L Femur.R Tibia.R Tarsus.R Hindpaw.R').split(' ')
 
-for(const kind of species){
+// The opossum has no editable Blender source yet; the five others round-trip.
+for(const kind of species.filter(k=>k!=='opossum')){
   const user=kind[0].toUpperCase()+kind.slice(1)
   test(user+' glTF roundtrip preserves 29 joint positions in every exported action',async()=>{
     // Use Three's real parser, skeleton and animation mixer. Node has no canvas.

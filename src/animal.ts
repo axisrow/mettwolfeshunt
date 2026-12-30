@@ -33,7 +33,7 @@ function skin(kind:Species,low=false) {
 // the saddle, toward the brisket on the chest and down toward the tail tip.
 function coat(base:T.BufferGeometry,kind:Species){
   const hare=kind==='hare'
-  const n={wolf:74700,hare:10400,fox:23400,boar:30200,roe:16400}[kind]
+  const n={wolf:74700,hare:10400,fox:23400,boar:30200,roe:16400,opossum:27000}[kind]
   const p=new Float32Array(n*9),nm=new Float32Array(n*9)
   const c=new Uint8Array(n*9),uv=new Uint16Array(n*6)
   const filament=new Float32Array(n*9),chart=new Float32Array(n*12)
@@ -60,9 +60,11 @@ function coat(base:T.BufferGeometry,kind:Species){
     normal.fromBufferAttribute(norm,l).multiplyScalar(l0)
     normal.addScaledVector(v.fromBufferAttribute(norm,m),m0).addScaledVector(v.fromBufferAttribute(norm,r),r0).normalize()
     const ruff=kind==='wolf'&&face?smooth(.063,.098,Math.abs(root.x))*smooth(-.705,-.614,root.z):0
-    if(face&&ruff<.02&&root.z<({wolf:-.63,hare:-.25,roe:-.51,fox:-.336,boar:-.541})[kind])continue
+    if(face&&ruff<.02&&root.z<({wolf:-.63,hare:-.25,roe:-.51,fox:-.336,boar:-.541,opossum:-.29})[kind])continue
     const isTail=bone>=8&&bone<11
     const ear=bone===6||bone===7
+    // An opossum's tail beyond its furred root, its pinnae and its hands and feet are naked.
+    if(kind==='opossum'&&(isTail&&root.z>.19||ear||bone>=11&&root.y<.03))continue
     const down=smooth(.82,.43,root.y)
     const wisp=Math.sin(root.z*73+root.y*51+root.x*29)
     const under=rng()<.57
@@ -71,7 +73,7 @@ function coat(base:T.BufferGeometry,kind:Species){
         ear?.22:isTail?.49:bone>=11?.32:root.z<-.35?.61:1)
     dir.addScaledVector(normal,-normal.dot(dir)).normalize().addScaledVector(normal,.34+.53*rng()).normalize()
     side.crossVectors(normal,dir).normalize().applyAxisAngle(dir,(rng()-.5)*1.44)
-    const coatScale={roe:.49,fox:.62,boar:.84,wolf:1,hare:.43}[kind]
+    const coatScale={roe:.49,fox:.62,boar:.84,wolf:1,hare:.43,opossum:.58}[kind]
     const mane=1+smooth(-.1,-.38,root.z)*.37
     const length=coatScale*(face?.012+.014*ruff:ear?.012:bone>=11?.016:isTail?.062:.046*mane)
       *(.64+.6*rng())*(under?.54:1)
@@ -223,7 +225,8 @@ export class Creature {
     if(this.kind==='wolf'||t<=.26)return
     const b=this.bones,body=this.group
     const up=this.ray.set(0,1,0).applyQuaternion(this.plane.copy(body.quaternion).invert())
-    const padding={hare:.027,roe:.034,boar:.041,fox:.024}[this.kind]
+    // The opossum rests on a flat sole: its toe joint sits only a centimetre above the snow.
+    const padding={hare:.027,roe:.034,boar:.041,fox:.024,opossum:.012}[this.kind]
     for(const id of [20,28,15,24]){
       const high=id===15||id===24
       const ease=smooth(high?.32:.26,high?.62:.479,t)
@@ -349,7 +352,7 @@ export class Creature {
   private clearance(last:number,flat:boolean){
     const foot=this.foot.copy(this.bones[last].position).applyQuaternion(this.group.quaternion).add(this.group.position)
     // A compact toe pad rolls forward as the wrist leaves the snow.
-    const tip=this.hare?.046:this.kind==='roe'?.032:.056*this.size
+    const tip=this.hare?.046:this.kind==='roe'?.032:this.kind==='opossum'?.014:.056*this.size
     const inclination=this.bones[last].rotation.x
     const pad=this.rest[last].y
     const height=pad*Math.cos(inclination)+Math.max(0,-tip*Math.sin(inclination))
@@ -544,7 +547,7 @@ export class Creature {
     }
     if(speed>0){
       const gallop=wolf?hunt.contact?.gallop??hunt.gallop:1
-      const split=hare?.8:kind==='boar'?.59:kind==='roe'?.42:.37
+      const split=hare?.8:kind==='boar'?.59:kind==='roe'?.42:kind==='opossum'?.5:.37
       const phase=a.cycle
       // The hind feet pass outside the forefeet. The path is locked to the
       // stride before the limbs approach each other, even on uneven terrain.
@@ -554,8 +557,8 @@ export class Creature {
         const local=.5+.5*Math.cos((phase-.44-.5*side)*2*Math.PI)
         const drift=mix(.6+.4*local,.58+.42*sweep,gallop)*speed*this.size
         const front=12+5*side,hind=21+4*side
-        const narrow=hare?.045:kind==='roe'?.023:kind==='fox'?.037:.034
-        const wide=hare?.098:kind==='roe'?.038:kind==='fox'?.059:kind==='boar'?.063:.062
+        const narrow=hare?.045:kind==='roe'?.023:kind==='fox'?.037:kind==='opossum'?.012:.034
+        const wide=hare?.098:kind==='roe'?.038:kind==='fox'?.059:kind==='boar'?.063:kind==='opossum'?.105:.062
         const sideStep=hare?clamp(-a.turn*.0028,-.012,.012)*speed:0
         this.lane(front,front+3,-sign*narrow*drift+sideStep)
         this.lane(hind,hind+3,sign*wide*drift+sideStep*.67)
@@ -576,7 +579,7 @@ export class Creature {
       this.braking??=new Braking()
       this.braking.apply(hunt,b,r,this.group,flat,(i,j,x)=>this.lane(i,j,x))
     }
-    const gaze=t+({wolf:0,hare:1.04,roe:2.33,fox:.53,boar:1.76})[kind]
+    const gaze=t+({wolf:0,hare:1.04,roe:2.33,fox:.53,boar:1.76,opossum:2.1})[kind]
     const blink=smooth(.98,.999,Math.cos(gaze*1.67+.55*Math.sin(gaze*.92)))
     this.lids.value=feeding&&!wolf?mix(blink,1,settle):blink
     this.group.updateMatrixWorld(true)

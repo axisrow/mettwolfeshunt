@@ -1,6 +1,7 @@
-"""blender -b -t 3 -P art/export.py — produce editable rig and compact runtime mesh."""
+"""blender -b -t 3 -P art/export.py [ -- <animal>... ] — produce editable rig and compact runtime mesh."""
 import bpy
 import struct
+import sys
 import numpy as np
 from pathlib import Path
 from mathutils import Vector
@@ -11,8 +12,11 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 names = ('Pelvis Lumbar Thorax Neck Skull Jaw Ear.L Ear.R TailBase TailMid TailTip '
          'Scapula.L Humerus.L Radius.L Carpus.L Forepaw.L Scapula.R Humerus.R Radius.R Carpus.R Forepaw.R '
          'Femur.L Tibia.L Tarsus.L Hindpaw.L Femur.R Tibia.R Tarsus.R Hindpaw.R').split()
-animals=['wolf','hare','roe','boar','fox']
+animals=['wolf','hare','roe','boar','fox','opossum']
+# `-- <animal> ...` rebuilds only those runtime meshes and leaves Animals.blend as it is.
+chosen=set(sys.argv[sys.argv.index('--')+1:]) if '--' in sys.argv else None
 for name in [animal+suffix for suffix in ('-low','') for animal in animals]:
+    if chosen and name.split('-')[0] not in chosen:continue
     species=name.split('-')[0]
     data = np.load('work/'+name+'.npz')
     verts,tri,uv,joints,weights,ids=[data[k] for k in ('v','f','uv','joints','weights','bones')]
@@ -79,4 +83,4 @@ for name in [animal+suffix for suffix in ('-low','') for animal in animals]:
         out.write(ids.astype('u1').tobytes())
         out.write(np.rint(weights*255).astype('u1').tobytes())
         out.write(tri.astype('<u2').tobytes())
-bpy.ops.wm.save_as_mainfile(filepath=str(Path('art/Animals.blend').resolve()),compress=True)
+if chosen is None:bpy.ops.wm.save_as_mainfile(filepath=str(Path('art/Animals.blend').resolve()),compress=True)

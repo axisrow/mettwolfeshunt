@@ -70,7 +70,9 @@ export class Hunt {
   private lastSight=-Infinity
   progressSpeed=0
   wolf=body(start,0)
+  // animals holds exactly the species listed in kinds.
   animals:Record<PreyKind,Quarry>
+  kinds:readonly PreyKind[]=preyKinds
   target:PreyKind='hare'
   pinned=false
   difficulty:Difficulty
@@ -100,12 +102,16 @@ export class Hunt {
   landed:(p:Paw)=>void=()=>{}
   nextHint='Чутьё поможет найти след'
   hintFor=0
-  constructor(forest:Forest,seed:number,difficulty:Difficulty='normal'){
+  constructor(forest:Forest,seed:number,difficulty:Difficulty='normal',roster?:readonly PreyKind[]){
     this.forest=forest
     this.difficulty=difficulty
     this.timeScale=difficulty==='hard'?1.24:1
-    this.animals=populate(forest,seed,this.trail)
-    this.sensedAt={x:this.hare.x,z:this.hare.z}
+    // A hunt without a roster holds the four regular animals. The opossum
+    // only ever enters through an explicit roster, alone in the game.
+    if(roster)this.kinds=roster
+    this.animals=populate(forest,seed,this.trail,roster)
+    this.target=this.kinds[0]
+    this.sensedAt={x:this.quarry.x,z:this.quarry.z}
   }
   get hare(){return this.animals.hare}
   get quarry(){return this.animals[this.target]}
@@ -158,7 +164,7 @@ export class Hunt {
   get canStrike(){return this.intercept(this.quarry)}
   hint(s:string,t=2){this.nextHint=s;this.hintFor=t}
   pick(kind:PreyKind,pin=true,announce=true){
-    if(this.phase!=='hunt'||this.lunge)return
+    if(this.phase!=='hunt'||this.lunge||!this.animals[kind])return
     this.target=kind
     this.pinned=pin
     this.lastSight=-Infinity
@@ -170,12 +176,13 @@ export class Hunt {
     }
   }
   cycleTarget(){
-    const next=preyKinds[(preyKinds.indexOf(this.target)+1)%preyKinds.length]
+    if(this.kinds.length<2)return
+    const next=this.kinds[(this.kinds.indexOf(this.target)+1)%this.kinds.length]
     this.pick(next)
   }
   closest(){
     let best=this.target,d=this.gap
-    for(const kind of preyKinds){
+    for(const kind of this.kinds){
       const n=dist(this.wolf,this.animals[kind])
       if(n<d){best=kind;d=n}
     }
@@ -193,7 +200,7 @@ export class Hunt {
     if(!this.available)return
     // Always permit an opportunistic pounce even if another trail was chosen.
     if(!this.intercept(this.quarry)){
-      for(const kind of preyKinds){
+      for(const kind of this.kinds){
         if(kind!==this.target&&this.intercept(this.animals[kind])){this.pick(kind,this.pinned,false);break}
       }
     }
@@ -236,7 +243,7 @@ export class Hunt {
     this.signal('catch')
   }
   private updateAnimals(dt:number){
-    for(const kind of preyKinds){
+    for(const kind of this.kinds){
       if(this.contact?.quarry.kind===kind)continue
       const a=this.animals[kind],running=a.running
       const n=flee(a,this.forest,this.wolf,dt,this.preyPace)
@@ -322,7 +329,7 @@ export class Hunt {
       this.capture(this.quarry)
       return true
     }
-    for(const key of preyKinds){
+    for(const key of this.kinds){
       if(key!==this.target&&touch(this.forest,this.wolf,this.animals[key],t)){
         this.capture(this.animals[key])
         return true

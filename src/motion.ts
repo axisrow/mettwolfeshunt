@@ -106,6 +106,14 @@ export class Locomotion {
           p[6]=.39;p[7]=.56
           p.set([-.17,-.58,.46,-.49,-.53, .24,-.24,.39,.18,.11],11)
           p.set([.82,.12,.49,.28, .34,.18,-.26,-.1],21)
+        }else if(kind==='opossum'){
+          // On its flank with the limbs folded; palms and soles stay in line
+          // with the shin instead of a pastern.
+          p[6]=.2;p[7]=.4
+          p[3]=-.3;p[4]=p[5]=-.45
+          p.set([.21,-.25,.5,0,0,-.05,-.4,.45,0,0],11)
+          p.set([.5,.2,.1,0,.2,.3,.05,0],21)
+          p[8]=.04;p[9]=.12;p[10]=.2
         }else{
           p[6]=.51;p[7]=.69
           p[3]=-.44;p[4]=p[5]=-.59

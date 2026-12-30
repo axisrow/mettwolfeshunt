@@ -43,7 +43,8 @@ export function anatomy(kind:Species,bones:T.Bone[],bind:T.Vector3[]){
     }else if(kind==='roe'||kind==='boar'){
       const k=kind==='boar'?1.29:1
       for(const side of [-1,1])parts.push(ell(.013*k*side,y+.012*k,-.011*k,.014*k,.014*k,.03*k,0x433833,.15))
-    }else{
+    }else if(kind==='hare'){
+      // The opossum's bare toes are painted on its coat.
       for(const j of [-1,0,1])parts.push(ell(.012*j,y+.004,-.05+Math.abs(j)*.005,.007,.0065,.014,0xd4cac0))
     }
     definition(id,parts,padMaterial)
@@ -54,7 +55,7 @@ export function anatomy(kind:Species,bones:T.Bone[],bind:T.Vector3[]){
   const [offset,width,length,rise,z0]={
     wolf:[-.011,.043,.088,-.079,-.166],fox:[-.003,.029,.052,-.043,-.092],
     hare:[-.006,.039,.061,-.018,-.092],roe:[-.011,.026,.031,-.032,-.118],
-    boar:[-.01,.055,.051,-.1,-.151]
+    boar:[-.01,.055,.051,-.1,-.151],opossum:[-.002,.02,.078,-.016,-.084]
   }[kind]
   for(const sign of [-1,1])for(let i=0;i<11;i++){
     const a=width+offset*rng(),b=rise+(rng()-.5)*.021,c=z0+rng()*.021
@@ -72,6 +73,6 @@ export function anatomy(kind:Species,bones:T.Bone[],bind:T.Vector3[]){
     }
     face.push(g)
   }
-  definition(4,face,new T.MeshStandardMaterial({color:kind==='hare'?0xe8dfce:0x8e8279,roughness:.88}))
+  definition(4,face,new T.MeshStandardMaterial({color:kind==='hare'||kind==='opossum'?0xe8dfce:0x8e8279,roughness:.88}))
   return extras
 }

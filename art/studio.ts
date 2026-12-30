@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {Creature} from '../src/animal.ts'
 import {actionsFor,sampleAction} from './clips.ts'
-import {species,fauna,pace,strides,type Species,type PreyKind} from '../src/fauna.ts'
+import {species,preyKinds,lonePrey,fauna,pace,strides,type Species,type PreyKind} from '../src/fauna.ts'
 import {parent} from '../src/motion.ts'
 import {Hunt} from '../src/hunt.ts'
 import {Forest} from '../src/terrain.ts'
@@ -96,7 +96,7 @@ function stage(kind:Species){
   const wolf=kind==='wolf'
   let showGame=false
   const textured=kind==='hare'
-  const raw=kind!=='boar'?binary(kind):new ArrayBuffer(8)
+  const raw=kind!=='boar'&&kind!=='opossum'?binary(kind):new ArrayBuffer(8)
   const [nv,nt]=new Uint32Array(raw,0,2)
   const indices=new Uint16Array(raw,8,nt*3)
   const at=8+nt*6
@@ -138,7 +138,8 @@ function stage(kind:Species){
   const line=new T.GridHelper(extent*4,40,0xb4c9d6,0xb4c9d6)
   line.position.y=ground.position.y+.01
   scene.add(line)
-  const hunt=new Hunt(forest,5)
+  // The viewer shows every species, including the one the game keeps apart.
+  const hunt=new Hunt(forest,5,'normal',[...preyKinds,lonePrey])
   const actor=new Creature(kind)
   const rig=skeleton(actor)
   const shadow=shadows(scene,actor)
@@ -147,7 +148,7 @@ function stage(kind:Species){
   hunt.hare.x=hunt.hare.z=hunt.hare.yaw=0
   scene.add(actor.group)
   const actions=actionsFor(kind)
-  const width={wolf:2.36,hare:.992,roe:2.21,fox:1.28,boar:1.82}[kind]
+  const width={wolf:2.36,hare:.992,roe:2.21,fox:1.28,boar:1.82,opossum:1.5}[kind]
   const get=(id:number)=>showGame?{n:128,data:null}:frames[id]
   function mode(game:boolean){
     showGame=game
@@ -160,7 +161,7 @@ function stage(kind:Species){
   const target=new T.Vector3()
   const [height,centreY,centreZ]={
     wolf:[.426,.029,-.094],hare:[.235,.046,-.036],fox:[.235,.028,-.045],
-    roe:[.41,.069,-.031],boar:[.471,.044,-.055]
+    roe:[.41,.069,-.031],boar:[.471,.044,-.055],opossum:[.17,.012,-.085]
   }[kind]
   const headRotation=new T.Quaternion()
   function draw(view:T.WebGLRenderer,action:number,phase:number,yaw:number,pitch:number,zoom:number){
@@ -201,7 +202,7 @@ function stage(kind:Species){
     const stepping=showGame&&wolf&&action===6
     const scale=showGame?(stepping?2.68:extra?selected==='hare'?2.50:3.26:width):extent
     target.z=stepping?-.24:extra?(selected==='hare'?-.06:-.31):0
-    if(showGame)target.y={wolf:.523,hare:.218,roe:.577,boar:.406,fox:.258}[kind]
+    if(showGame)target.y={wolf:.523,hare:.218,roe:.577,boar:.406,fox:.258,opossum:.17}[kind]
     const size=near?height*w/h/zoom:Math.max(scale,(!showGame&&jumping?.71:.54)*scale*w/h)
     cam.left=-(cam.right=size*.5)
     cam.bottom=-(cam.top=size*h/w*.5)
@@ -225,6 +226,8 @@ function stage(kind:Species){
 
 function source(kind:Species){
   if(kind==='hare')return {name:'Кролик',author:'Čestmír Dammer',source:'https://opengameart.org/content/rabbit-0'}
+  // The opossum has no filmed or CC0 source: it is the project's own model and cycle.
+  if(kind==='opossum')return {name:fauna[kind].name,author:'Проект',source:'../LICENSE'}
   const name=kind==='roe'?'Олень':kind==='wolf'?'Волк':fauna[kind].name
   return {name,author:'Quaternius',source:'https://quaternius.com/packs/ultimateanimatedanimals.html'}
 }
