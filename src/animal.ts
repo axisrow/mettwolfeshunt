@@ -7,6 +7,7 @@ import {smooth,clamp,random,delta,bearing,mix} from './math.ts'
 import {ground} from './terrain.ts'
 import {groom,pelage} from './pelage.ts'
 import {anatomy} from './details.ts'
+import {wolfFace,wolfFeatures,lightFace} from './wolf-face.ts'
 import {Braking} from './braking.ts'
 const V=T.Vector3
 
@@ -23,6 +24,7 @@ function skin(kind:Species,low=false) {
   mesh.setAttribute('skinIndex',new T.BufferAttribute(new Uint8Array(b,off+nv*16,nv*4),4))
   mesh.setAttribute('skinWeight',new T.BufferAttribute(new Uint8Array(b,off+nv*20,nv*4),4,true))
   mesh.setIndex(new T.BufferAttribute(new Uint16Array(b,off+nv*24,ni),1))
+  if(kind==='wolf')wolfFace(mesh)
   mesh.computeVertexNormals()
   return {mesh,rest}
 }
@@ -36,6 +38,8 @@ function coat(base:T.BufferGeometry,kind:Species){
   const c=new Uint8Array(n*9),uv=new Uint16Array(n*6)
   const filament=new Float32Array(n*9),chart=new Float32Array(n*12)
   const baseUV=base.getAttribute('coatUV')
+  const mask=base.getAttribute('faceUV')
+  const facial=mask&&new Uint16Array(n*12)
   const ids=new Uint8Array(n*12),w=new Uint8Array(n*12)
   const rng=random(847),pos=base.getAttribute('position'),norm=base.getAttribute('normal'),tex=base.getAttribute('uv')
   const root=new V(),v=new V(),a=new V(),dir=new V(),side=new V(),normal=new V()
@@ -55,7 +59,8 @@ function coat(base:T.BufferGeometry,kind:Species){
     root.addScaledVector(v.fromBufferAttribute(pos,m),m0).addScaledVector(v.fromBufferAttribute(pos,r),r0)
     normal.fromBufferAttribute(norm,l).multiplyScalar(l0)
     normal.addScaledVector(v.fromBufferAttribute(norm,m),m0).addScaledVector(v.fromBufferAttribute(norm,r),r0).normalize()
-    if(face&&root.z<({wolf:-.63,hare:-.25,roe:-.51,fox:-.336,boar:-.541})[kind])continue
+    const ruff=kind==='wolf'&&face?smooth(.063,.098,Math.abs(root.x))*smooth(-.705,-.614,root.z):0
+    if(face&&ruff<.02&&root.z<({wolf:-.63,hare:-.25,roe:-.51,fox:-.336,boar:-.541})[kind])continue
     const isTail=bone>=8&&bone<11
     const ear=bone===6||bone===7
     const down=smooth(.82,.43,root.y)
@@ -68,10 +73,10 @@ function coat(base:T.BufferGeometry,kind:Species){
     side.crossVectors(normal,dir).normalize().applyAxisAngle(dir,(rng()-.5)*1.44)
     const coatScale={roe:.49,fox:.62,boar:.84,wolf:1,hare:.43}[kind]
     const mane=1+smooth(-.1,-.38,root.z)*.37
-    const length=coatScale*(face?.012:ear?.012:bone>=11?.016:isTail?.062:.046*mane)
+    const length=coatScale*(face?.012+.014*ruff:ear?.012:bone>=11?.016:isTail?.062:.046*mane)
       *(.64+.6*rng())*(under?.54:1)
-    const width=length*(under?.098:.027)*(.67+.79*rng())
-    const br=.73+.425*rng()
+    const width=length*(under?.098:.027)*(.67+.79*rng())*(1-.46*ruff)
+    const br=(.73+.425*rng())*(1-.22*ruff)
     const seed=rng()
     // Interpolate weights at the actual root on the triangle. A nearest
     // vertex approximation leaves tufts floating at the moving joints.
@@ -97,6 +102,7 @@ function coat(base:T.BufferGeometry,kind:Species){
       filament.set([j===0?0:j===1?-1:1,Number(j===0),seed],index*3)
       for(let k=0;k<4;k++){
         chart[4*index+k]=baseUV.getComponent(l,k)*l0+baseUV.getComponent(m,k)*m0+baseUV.getComponent(r,k)*r0
+        if(facial)facial[4*index+k]=Math.round(65535*(mask.getComponent(l,k)*l0+mask.getComponent(m,k)*m0+mask.getComponent(r,k)*r0))
       }
       uv[2*index]=Math.floor((tex.getX(l)*l0+tex.getX(m)*m0+tex.getX(r)*r0)*65535)
       uv[2*index+1]=Math.floor((tex.getY(l)*l0+tex.getY(m)*m0+tex.getY(r)*r0)*65535)
@@ -114,6 +120,7 @@ function coat(base:T.BufferGeometry,kind:Species){
   geo.setAttribute('color',new T.BufferAttribute(c,3,true))
   geo.setAttribute('filament',new T.BufferAttribute(filament,3))
   geo.setAttribute('coatUV',new T.BufferAttribute(chart,4))
+  if(facial)geo.setAttribute('faceUV',new T.BufferAttribute(facial,4,true))
   geo.setAttribute('uv',new T.BufferAttribute(uv,2,true))
   geo.setAttribute('skinIndex',new T.BufferAttribute(ids,4))
   geo.setAttribute('skinWeight',new T.BufferAttribute(w,4,true))
@@ -137,6 +144,7 @@ export class Creature {
   fast:T.MeshBasicMaterial
   full:T.MeshStandardMaterial
   private breathing={value:new T.Vector4()}
+  private lids={value:0}
   setLow(low:boolean){
     this.mesh.geometry=low?this.basic:this.detailed
     this.mesh.material=low?this.fast:this.full
@@ -155,6 +163,7 @@ export class Creature {
     this.detailed=mesh
     this.full=material
     this.fast=new T.MeshBasicMaterial({map:tex,color:0xd9dce1})
+    if(kind==='wolf')lightFace(this.fast,maps.mask)
     this.mesh=new T.SkinnedMesh(mesh,material)
     this.mesh.castShadow=true
     this.mesh.receiveShadow=true
@@ -211,27 +220,17 @@ export class Creature {
       return
     }
     if(!hare){
-      const nose=ell(37,281,0,23,17.2,33.8,0x211f20,37)
-      nose.rotation.x=.18
+      this.eyes.push(...wolfFeatures(head,this.rest[4],this.lids))
       ell(102,308,0,53,6.1,42,0x1a1618)
       ell(46,292,0,19,5,21,0x30292b)
-    }else{
-      ell(94,426,0,17,13,31,0x5b4741,28)
-      ell(104,452,0,8,16,10,0x75635c)
+      return
     }
+    ell(94,426,0,17,13,31,0x5b4741,28)
+    ell(104,452,0,8,16,10,0x75635c)
     for(const sign of [-1,1]){
-      if(!hare){
-        ell(19,284,sign*17,8,5.6,8,0x08070b).rotation.z=sign*.29
-        const eye=ell(153,187,sign*74,12,9,10,0x251810,44)
-        this.eyes.push(eye)
-        this.eyes.push(ell(150,186,sign*81,7.6,7.1,4,0xb87b36,52))
-        this.eyes.push(ell(149,186,sign*84,3.8,4,2,0x090809,88))
-        this.eyes.push(ell(147,184,sign*86,1.8,1.55,1.1,0xd3e6ee))
-      }else{
-        this.eyes.push(ell(200,327,sign*121,22,18,17,0x4a2d17,57))
-        this.eyes.push(ell(199,327,sign*131,15,12,9,0x141519,72))
-        this.eyes.push(ell(192,318,sign*137,4,3,2,0xeeeeff))
-      }
+      this.eyes.push(ell(200,327,sign*121,22,18,17,0x4a2d17,57))
+      this.eyes.push(ell(199,327,sign*131,15,12,9,0x141519,72))
+      this.eyes.push(ell(192,318,sign*137,4,3,2,0xeeeeff))
     }
   }
   motion=new Locomotion()
@@ -622,10 +621,14 @@ export class Creature {
       this.braking??=new Braking()
       this.braking.apply(hunt,b,r,this.group,flat,(i,j,x)=>this.lane(i,j,x))
     }
-    const blink=feeding&&!wolf?1-.996*settle:1-.92*smooth(.976,.999,Math.cos(t*1.67))
-    for(const e of this.eyes){
-      if(!e.userData.height)e.userData.height=e.scale.y
-      e.scale.y=e.userData.height*blink
+    if(wolf){
+      this.lids.value=smooth(.98,.999,Math.cos(t*1.67+.55*Math.sin(t*.92)))
+    }else{
+      const blink=feeding?1-.996*settle:1-.92*smooth(.976,.999,Math.cos(t*1.67))
+      for(const e of this.eyes){
+        if(!e.userData.height)e.userData.height=e.scale.y
+        e.scale.y=e.userData.height*blink
+      }
     }
     this.group.updateMatrixWorld(true)
     this.mouth.set(0,-.077,-.212).applyMatrix4(this.bones[4].matrixWorld)

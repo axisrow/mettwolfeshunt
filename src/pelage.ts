@@ -1,6 +1,6 @@
 import {morning} from './daylight.ts'
 import * as T from 'three'
-import {extraMap} from './assets.ts'
+import {extraMap,maps} from './assets.ts'
 import {type Species} from './fauna.ts'
 import {smooth} from './math.ts'
 
@@ -40,6 +40,7 @@ export function groom(geo:T.BufferGeometry,kind:Species){
 export type CoatMotion={value:T.Vector4}
 export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
   const fibre=extraMap('fibre-hd',map)
+  const mask=kind==='wolf'?extraMap('mask-hd',maps.mask):null
   const white=kind==='hare'
   const material=new T.MeshStandardMaterial({map,roughness:.89,metalness:0,
     color:white?0xffffff:kind==='wolf'?0xfffdfb:0xf2f1f0,vertexColors:tufts})
@@ -52,19 +53,27 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
   material.onBeforeCompile=s=>{
     s.uniforms.hairMap=fibre.tex
     s.uniforms.detailMix=fibre.mix
+    if(mask){
+      s.uniforms.headMap=mask.tex
+      s.uniforms.baseHead={value:maps.mask}
+      s.uniforms.headMix=mask.mix
+    }
     s.uniforms.animation=move
     const vary=`
       centroid varying vec4 coat;
       centroid varying vec3 restPoint;
       centroid varying vec3 card;
+      ${mask?'centroid varying vec4 faceChart;':''}
     `
     s.vertexShader=vary+`
       attribute vec4 coatUV;
+      ${mask?'attribute vec4 faceUV;':''}
       uniform vec4 animation;
       ${tufts?'attribute vec3 filament;':''}
     `+s.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       coat=coatUV;
+      ${mask?'faceChart=faceUV;':''}
       restPoint=position;
       card=${tufts?'filament':'vec3(0.)'};
       // Radial expansion of the rib cage and an independent ripple at
@@ -82,6 +91,7 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
     s.fragmentShader=vary+`
       uniform sampler2D hairMap;
       uniform float detailMix;
+      ${mask?'uniform sampler2D baseHead; uniform sampler2D headMap; uniform float headMix;':''}
     `+s.fragmentShader
       .replace('#include <map_fragment>',`
         // A sub-pixel triangle can cover one MSAA sample without covering
@@ -119,6 +129,32 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
           coatColour=mix(coatColour,vec3(.13,.105,.087),brow*wrap*.64);
           float toes=1.-smoothstep(.003,.023,restPoint.y);
           coatColour*=1.-toes*.43;
+          float blend=clamp(faceChart.z,0.,1.);
+          // The rest of the pelt deliberately has constant (0,0) face
+          // coordinates. Implicit anisotropic sampling with zero area can
+          // corrupt an HDR pixel even when multiplied by a zero weight.
+          ${tufts?'float faceLod=strandLod;':`
+          vec2 frequency=fwidth(faceChart.xy)*vec2(textureSize(headMap,0));
+          float faceLod=clamp(log2(max(.01,max(frequency.x,frequency.y)))-.47,0.,6.);`}
+          if(blend>.0001){
+            vec3 facial=textureLod(headMap,faceChart.xy,faceLod).rgb;
+            if(headMix<1.)facial=mix(textureLod(baseHead,faceChart.xy,max(0.,faceLod-2.3)).rgb,facial,headMix);
+            coatColour=mix(coatColour,facial,blend);
+            relief=mix(relief,1.,blend);
+          }
+          // The socket underneath the real eye is always dark. The
+          // photograph's iris must not reappear beneath a closing lid.
+          vec2 orbit=vec2(abs(restPoint.x)-.0517,restPoint.y-.8577);
+          orbit.y-=.20*orbit.x;
+          float socket=1.-smoothstep(.97,1.44,length(orbit/vec2(.0145,.0113)));
+          coatColour=mix(coatColour,vec3(.009,.0055,.004),socket*clamp(faceChart.w,.0,1.));
+          // Thin dark edge where the upper lip meets the jaw. Fade it
+          // into the whisker follicles before the corner of the mouth.
+          float jaw=clamp((restPoint.z+.82)/.116,0.,1.);
+          float arc=.729-.0056*sin(jaw*3.47)+.009*jaw*jaw;
+          float mouth=(1.-smoothstep(.0012,.004,abs(restPoint.y-arc)))
+              *smoothstep(-.829,-.799,restPoint.z)*(1.-smoothstep(-.726,-.692,restPoint.z));
+          coatColour*=1.-.81*mouth;
         `:''}
         ${white?`
           float back=smoothstep(.07,.24,restPoint.y);
@@ -131,7 +167,8 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
           float stripe=sin(clamp(card.x,-1.,1.)*13.+hairTip*3.+card.z*5.);
           float cover=smoothstep(.0,.11,vane)*(.78+.22*stripe);
           diffuseColor.a*=cover;
-          diffuseColor.rgb*=mix(.92,1.53,hairTip)*(.96+.15*stripe);
+          float pale=${kind==='wolf'?'smoothstep(.22,.6,coatColour.g)':'0.'};
+          diffuseColor.rgb*=mix(.92,1.53-.48*pale,hairTip)*(.96+.15*stripe);
         `:''}
       `)
       .replace('#include <normal_fragment_begin>',`
