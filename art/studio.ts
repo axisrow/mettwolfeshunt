@@ -6,6 +6,8 @@ import {parent} from '../src/motion.ts'
 import {Hunt} from '../src/hunt.ts'
 import {Forest} from '../src/terrain.ts'
 import {binary,prepareMaps} from '../src/assets.ts'
+import {smooth} from '../src/math.ts'
+import {clotTime} from '../src/blood.ts'
 const byId=(id:string)=>document.getElementById(id)!
 const toggle=byId('play')
 const rate=byId('rate') as HTMLSelectElement
@@ -190,6 +192,11 @@ function stage(kind:Species){
       visible.needsUpdate=true
       geo.computeVertexNormals()
     }
+    // As in the game, blood reaches the muzzle while the wolf feeds, and the
+    // bite stays on the shoulder of the prey.
+    const fed=extra?hunt.finishTime:0, dry=Math.min(1,fed/clotTime)
+    actor.gore.value.set(fed?smooth(.04,1.1,fed):0,dry,0,0)
+    other?.gore.value.set(fed?1:0,dry,0,0)
     const near=portrait&&showGame&&!paired
     // At a downward head angle a skull-tracking camera can see the grid
     // from underneath. Only full-body views need a contact plane.

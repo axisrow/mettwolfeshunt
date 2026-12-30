@@ -38,7 +38,7 @@ export class Locomotion {
   constructor(){
     clips??=JSON.parse(new TextDecoder().decode(binary('gaits.motion')))
   }
-  animate(h:Hunt,t:number,kind:Species){
+  animate(h:Hunt,t:number,kind:Species,leave=0){
     const p=this.pose,g=this.stride,m=this.action
     const wolf=kind==='wolf'
     const live=wolf?h.wolf:h.animals[kind]
@@ -210,6 +210,12 @@ export class Locomotion {
       p[3]+=((m[3]+.96)*.41+.028*chew)*settle
       p[4]+=((m[4]+1.06)*.58+.056*chew)*settle
       p[5]=mix(p[5],p[4]-.028-.055*(1+chew),settle)
+      // Drawing back from the prey, the whole body rises into a stand. The
+      // feet are then placed on their marks as before.
+      if(leave>0){
+        sample(m,'rest',t*.3,true)
+        blend(p,m,leave)
+      }
     }
     return p
   }

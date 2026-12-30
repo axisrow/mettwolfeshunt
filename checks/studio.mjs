@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync,existsSync,mkdirSync} from 'node:fs'
 import {chromium} from '@playwright/test'
+import {PNG} from 'playwright-core/lib/utilsBundle'
 const angle=process.env.EGL?['--use-gl=angle','--use-angle=gl-egl','--ignore-gpu-blocklist','--ozone-platform=headless']:[]
 const b=await chromium.launch({
   executablePath:process.env.CHROMIUM || (existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),
@@ -151,6 +152,35 @@ try{
     }
     await p.locator('header select').last().selectOption({index:0})
   }
+  // The kill in the head-tracking close-up: the muzzle wears the feed. Count
+  // the blood by its colour, early in the feed and again once it has dried.
+  // Unlike the game camera, this one holds still, so the colour compares.
+  await p.selectOption('#animal','hare')
+  await click('#detail')
+  assert.equal(await p.getAttribute('#detail','aria-pressed'),'true')
+  await seek(.62)
+  await screenshot('close-blood')
+  const muzzle=async value=>{
+    await seek(value)
+    await frame()
+    await p.screenshot({path:out+'/motion-close-blood.png',timeout:60000})
+    const {width,height,data}=PNG.sync.read(readFileSync(out+'/motion-close-blood.png'))
+    let blood=0,sum=0
+    for(let i=0;i<data.length;i+=4){
+      const r=data[i],g=data[i+1],b=data[i+2]
+      if(r-g<30||r-b<25||g-b>12)continue
+      blood++
+      sum+=.2126*r+.7152*g+.0722*b
+    }
+    return {blood,light:Math.round(blood?sum/blood:0),of:width*height}
+  }
+  const fresh=await muzzle(.3),dried=await muzzle(.97)
+  console.log('Blood on the muzzle early in the feed',fresh,'and once dried',dried)
+  // As it dries, scarlet turns to a dark crimson: fewer pixels stay plainly
+  // red, and those that do are no brighter than before.
+  assert.ok(fresh.blood>1000,'no blood on the muzzle in the close-up')
+  assert.ok(dried.blood>500&&dried.blood<fresh.blood*.85&&dried.light<=fresh.light,'blood on the muzzle did not dry')
+  await click('#detail')
   await click('#original')
   assert.equal(await p.locator('#quarry').isVisible(),false)
   // Reload the self-contained page with the direct portrait link.

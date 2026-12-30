@@ -72,7 +72,7 @@ export class Braking {
     }
   }
   apply(h:Hunt,b:T.Bone[],bind:T.Vector3[],body:T.Group,flat:boolean,
-      shift:(from:number,to:number,offset:number)=>void){
+      shift:(from:number,to:number,offset:number)=>void,leave?:Departure){
     const contact=h.contact
     if(!contact)return
     const t=h.finishTime,stop=contact.stop
@@ -85,7 +85,10 @@ export class Braking {
       const fore=id<21,first=id-(fore?4:3)
       const current=b[id].position
       const sign=Math.sign(bind[id].x)
-      const mark=offset(stop,stop.yaw,-z,bind[id].x+sign*(fore?.021:.045))
+      // While drawing back from the prey each foot waits on its mark, then
+      // swings to one stride behind it.
+      const gone=leave?.step(id,t)??0
+      const mark=offset(stop,stop.yaw,-z-gone*stride,bind[id].x+sign*(fore?.021:.045))
       const aim=this.target.set(mark.x,groundAt(mark.x,mark.z)+bind[id].y,mark.z)
       aim.sub(body.position).applyQuaternion(inv)
       // A late capture can happen in another part of the same gallop.
@@ -97,8 +100,8 @@ export class Braking {
       const deflection=Math.abs(stop.yaw-contact.wolf.yaw)
       const early=Math.max(smooth(.133,.065,contact.lunge),smooth(.05,.37,deflection))
       const delay=start*(1-.79*early)
-      const lift=smooth(delay-.009,delay+.034,t)*smooth(down,down-.046,t)
-      const targetZ=mix(current.z,clamp(aim.z,fore?-.73:-.116,fore?.22:.78),anchor)
+      const lift=Math.max(smooth(delay-.009,delay+.034,t)*smooth(down,down-.046,t),leave?.air??0)
+      const targetZ=mix(current.z,clamp(aim.z,fore?-.73:leave?-1.2:-.116,fore?.22:leave?1.2:.78),anchor)
       const shiftX=sign*clamp(sign*aim.x,fore?.055:.085,fore?.15:.169)-current.x
       shift(id-3,id,anchor*clamp(shiftX,-.12,.12))
       const incline=b[id].rotation.x
@@ -113,5 +116,78 @@ export class Braking {
     // At a convex bank a leg fully extended at the limit of travel
     // has to raise the shoulder before the toes can clear the surface.
     body.position.y+=liftBody
+  }
+}
+
+// After it has fed, the wolf draws back from the prey: the head comes up,
+// then two steps backwards on alternating diagonals. This is presentation
+// only. The hunt keeps its clock, its prey and its records, and the motion
+// viewer never sets it, so the poses it records stay as they were.
+export const leaveAt=3.2
+const stride=.45, gaitTime=.7, swingTime=.3
+const diagonal=[[20,24],[15,28]]
+export class Departure {
+  // How far the body has drawn back, and where it stands.
+  back=0
+  spot={x:0,z:0}
+  // Height of the swing of the foot asked about last, 0…1.
+  air=0
+  private contact?:Hunt['contact']
+  private stop={x:0,z:0,yaw:0}
+  private steps=0
+  private landed=[0,0,0,0]
+  reset(){
+    this.contact=undefined
+    this.back=this.steps=0
+  }
+  lift(t:number){
+    return smooth(leaveAt,leaveAt+.5,t)
+  }
+  // How many strides behind its brace mark the foot is, swing included.
+  step(id:number,t:number){
+    const pair=diagonal.findIndex(p=>p[0]===id||p[1]===id)
+    let gone=0
+    this.air=0
+    for(let n=0;n<this.steps;n++){
+      const at=leaveAt+.45+n*gaitTime+pair*(gaitTime-swingTime)
+      const part=clamp((t-at)/swingTime)
+      gone+=part
+      if(part>0&&part<1)this.air=Math.sin(part*Math.PI)**2
+    }
+    return gone
+  }
+  track(h:Hunt,rest:T.Vector3[]){
+    const c=h.contact
+    if(!c||h.phase!=='feeding'){
+      this.contact=undefined
+      this.back=0
+      return
+    }
+    if(c!==this.contact){
+      this.contact=c
+      Object.assign(this.stop,c.stop)
+      this.landed=[0,0,0,0]
+      // Never backwards through a trunk or a boulder.
+      for(this.steps=2;this.steps;this.steps--){
+        this.spot.x=c.stop.x-Math.sin(c.stop.yaw)*stride*this.steps
+        this.spot.z=c.stop.z+Math.cos(c.stop.yaw)*stride*this.steps
+        if(h.forest.clear(c.stop,this.spot,.3))break
+      }
+    }
+    const t=h.finishTime,s=this.stop
+    this.back=0
+    for(let n=0;n<this.steps;n++)this.back+=stride*smooth(leaveAt+.45+n*gaitTime,leaveAt+.45+(n+1)*gaitTime,t)
+    this.spot.x=s.x-Math.sin(s.yaw)*this.back
+    this.spot.z=s.z+Math.cos(s.yaw)*this.back
+    // Every foot that lands behind it leaves its print in the snow.
+    for(const {id,z} of brace){
+      const gone=this.step(id,t),foot=id<21?(id-15)/5:(id-24)/4+2
+      while(this.landed[foot]<Math.floor(gone+1e-9)){
+        const n=++this.landed[foot]
+        const lateral=rest[id].x+Math.sign(rest[id].x)*(id<21?.021:.045)
+        const pad=offset({x:s.x,z:s.z},s.yaw,-z-n*stride,lateral)
+        h.trail.push({...offset(pad,s.yaw,.032),yaw:s.yaw,time:h.elapsed,kind:'wolf',foot})
+      }
+    }
   }
 }

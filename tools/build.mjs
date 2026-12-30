@@ -41,7 +41,9 @@ for(const [family,dir,face,weight] of [
   fonts.push({family,weight,subset,name,data:file('node_modules/'+dir+'/files/'+name)})
 }
 function asset(name,data){
-  const hash=createHash('sha256').update(data).digest('hex').slice(0,16)
+  // Twelve hex digits, 48 bits, still name the contents of a file beyond doubt.
+  // Each one costs a byte of the menu, and the menu has a fixed size.
+  const hash=createHash('sha256').update(data).digest('hex').slice(0,12)
   const ext=extname(name)
   const url='./assets/'+name.slice(0,-ext.length)+'-'+hash+ext
   writeFileSync(webRoot+'/'+url,data)

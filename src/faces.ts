@@ -1,6 +1,8 @@
 import * as T from 'three'
+import {extraMap,maps} from './assets.ts'
 import {smooth,clamp} from './math.ts'
 import type {Species,PreyKind} from './fauna.ts'
+import type {CoatMotion} from './pelage.ts'
 
 // Dimensions are in the same sagittal plate as the muzzle and joint
 // landmarks in art/sculpt.py. Nothing is recomputed as the head moves.
@@ -16,6 +18,42 @@ const head={
   boar:{unit:.000808,origin:932,floor:1001,x:99,y:283,z:256,width:11.5,height:9.7,yaw:1.1,iris:0x60391d},
   opossum:{unit:.00062,origin:566,floor:1000,x:38,y:686,z:150,width:7.5,height:6.8,yaw:.55,iris:0x1a1210}
 }
+// Where a wolf's jaws meet each fallen animal, measured in the bind pose: a
+// patch of its left shoulder, and the reach of the wound around it.
+const bite={
+  hare:[[-.04,.18,-.035],[.06,.07,.12]],
+  roe:[[-.115,.615,-.05],[.05,.09,.08]],
+  boar:[[-.145,.56,-.08],[.06,.1,.13]],
+  fox:[[-.05,.33,-.06],[.05,.085,.09]],
+  opossum:[[0,.14,-.04],[.06,.1,.1]]
+} as const
+// Blood on a coat takes its pattern from the pool atlas. The wolf wears it
+// on its muzzle, the prey carries the bite on its shoulder.
+export const bloodUniforms='uniform sampler2D blood; uniform sampler2D bloodDetail; uniform float bloodMix; uniform vec4 gore;\n'
+export const bloodCode=(kind:Species)=>`
+  void bloodAt(out vec4 tex, out float stain){
+    stain=0.; tex=vec4(0.);
+    if(gore.x<.001)return;
+    float reach;
+    vec2 st;
+    ${kind==='wolf'?`
+    vec3 muzzle=vec3(abs(restPoint.x),restPoint.y,restPoint.z);
+    // Lips, chin and the sides of the nose, up to the line of the eyes. The
+    // chart is drawn out downwards, so the pattern runs off in streaks.
+    reach=(1.-smoothstep(-.68,-.58,muzzle.z))*(1.-smoothstep(.845,.895,muzzle.y))*(1.-smoothstep(.075,.115,muzzle.x));
+    st=vec2((-muzzle.z-.58)*3.4+.16,(muzzle.y-.63)*1.8+.27);`:
+    `vec3 q=(restPoint-vec3(${bite[kind as PreyKind][0].join(',')}))/vec3(${bite[kind as PreyKind][1].join(',')});
+    reach=1.-smoothstep(.45,1.15,length(q));
+    st=q.zy+.5;`}
+    // The atlas holds two square tiles side by side, so it is twice as wide.
+    vec2 fresh=st*vec2(.5,1.);
+    vec2 crust=fresh+vec2(.5,0.);
+    // Blood dries from scarlet to a dark crust, and matts the fur it soaks.
+    // Its edge frays into the strands instead of sitting on them like a patch.
+    tex=mix(mix(texture2D(blood,fresh),texture2D(bloodDetail,fresh),bloodMix),
+      mix(texture2D(blood,crust),texture2D(bloodDetail,crust),bloodMix),gore.y);
+    stain=smoothstep(.25,.8,tex.a)*reach*gore.x;
+  }`
 export function faceUV(geometry:T.BufferGeometry,kind:Species){
   if(kind==='opossum'){
     // No separate face chart: the white muzzle and the dark patch around
@@ -159,18 +197,30 @@ function nose(kind:Species){
 
 // A single draw on Low and in the ice reflection. The base atlas already
 // contains the iris, so this path needs no extra eye meshes or HD maps.
-export function lightFace(material:T.MeshBasicMaterial,mask:T.Texture){
+export function lightFace(material:T.MeshBasicMaterial,mask:T.Texture,kind:Species,gore:CoatMotion){
   material.onBeforeCompile=s=>{
+    const detail=extraMap('blood-hd',maps.blood)
     s.uniforms.baseHead={value:mask}
-    s.vertexShader='attribute vec4 faceUV; varying vec3 faceChart;\n'+s.vertexShader.replace(
-      '#include <begin_vertex>','#include <begin_vertex>\nfaceChart=faceUV.xyz;')
-    s.fragmentShader='uniform sampler2D baseHead; varying vec3 faceChart;\n'+s.fragmentShader.replace(
+    s.uniforms.blood={value:maps.blood}
+    s.uniforms.bloodDetail=detail.tex
+    s.uniforms.bloodMix=detail.mix
+    s.uniforms.gore=gore
+    material.customProgramCacheKey=()=>'face-'+kind
+    s.vertexShader='attribute vec4 faceUV; varying vec3 faceChart; varying vec3 restPoint;\n'+s.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\nfaceChart=faceUV.xyz;\nrestPoint=position;')
+    s.fragmentShader='uniform sampler2D baseHead; varying vec3 faceChart; varying vec3 restPoint;\n'
+      +bloodUniforms+bloodCode(kind)+s.fragmentShader.replace(
       '#include <map_fragment>',`
       vec4 flank=texture2D(map,vMapUv);
       if(faceChart.z>.0001){
         vec3 head=textureLod(baseHead,faceChart.xy,.18).rgb;
         flank.rgb=mix(flank.rgb,head,clamp(faceChart.z,0.,1.));
       }
+      vec4 bloodTex; float stain;
+      bloodAt(bloodTex,stain);
+      // This coat is unlit. Blood on it keeps the darkness the lit one gives,
+      // and lets the fur show through, or it reads as a red mask.
+      flank.rgb=mix(flank.rgb,bloodTex.rgb*.5,stain*.82);
       diffuseColor*=flank;`)
   }
 }

@@ -48,6 +48,13 @@ page.on('request',req=>{
 })
 page.on('response',resp=>{if(!resp.ok())errors.push(resp.url()+' '+resp.status())})
 const info={}
+// Blood is recognised by its colour alone: clearly red, with as little green
+// as blue. The wolf's tawny coat and the straw keep more green than blue, and
+// snow and its prints lean on blue. A pool lies in the shade of the animals
+// and is dark; spray and fresh drops catch the sun and are bright.
+const blood={}
+const BLOOD=['bite','spray','land','rest','contact','crust','leave','away']
+const POOL=['crust','away']
 const capture=async (label,frame)=>{
   const stat=await page.evaluate(i=>window.advance(i),frame)
   if(errors.length)throw Error(errors.join('\n'))
@@ -56,6 +63,27 @@ const capture=async (label,frame)=>{
   const path=video?out+'/'+String(label).padStart(4,'0')+'.jpg':out+'-'+label+'.png'
   if(video)await page.screenshot({path,quality:96,timeout:180000})
   else await page.screenshot({path,timeout:180000})
+  if(BLOOD.includes(label)){
+    const {width,height,data}=PNG.sync.read(readFileSync(path))
+    let spray=0,top=0
+    // Where the prey lies in the last shots of the 1280-wide replay. At any
+    // other width the pool is not measured, and the log says so.
+    const box=width===1280&&POOL.includes(label)?{x0:900,y0:520,x1:1110,y1:562}:undefined
+    let pool=box?0:undefined
+    if(POOL.includes(label)&&!box)console.log('The pool under the prey is read only in a 1280-wide frame: not measured at',width)
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+      const i=(y*width+x)*4,r=data[i],g=data[i+1],b=data[i+2]
+      if(g<r*.5&&b<r*.62&&r>30){
+        spray++
+        const light=.2126*r+.7152*g+.0722*b
+        if(light>top)top=light
+      }
+      // A dried pool lies in the shade under the prey: dark, and only plainly red.
+      if(pool!==undefined&&x>=box.x0&&x<box.x1&&y>=box.y0&&y<box.y1&&r-g>=14&&r-b>=8&&g-b<=6)pool++
+    }
+    blood[label]={spray,pool,top:Math.round(top)}
+    console.log('Blood',label,blood[label])
+  }
   if((label==='entry'||label==='profile')&&quality==='high'){
     const {width:w,height:h,data}=PNG.sync.read(readFileSync(path))
     // The grey mantle and snow in this rectangle should never be black.
@@ -243,8 +271,27 @@ try{
   }else{
     for(const [key,i] of Object.entries({turn:14,push:74,sprint:91,forest:207,bank:240,creek:signal-78,near:signal-2,
         signal:signal+9,leap:launch+10,catch:caught,touch:caught+6,fold:caught+14,
-        land:caught+33,rest:caught+54,contact:caught+102}).sort((a,b)=>a[1]-b[1])){
+        land:caught+33,rest:caught+54,contact:caught+102,
+        // Blood at a kill: the strike, its spray, the pool, the wolf drawing back.
+        bite:caught+3,spray:caught+7,lift:caught+118,leave:caught+136,crust:caught+148,away:caught+152}).sort((a,b)=>a[1]-b[1])){
       if(requested(key))await capture(key,i)
+    }
+    // The kill, measured on the frames rather than judged by eye: the spray is
+    // in the picture at the bite, the pool lies under the prey while it feeds,
+    // and it is still there once the wolf has drawn back. The camera travels
+    // through the whole shot, so blood cannot be followed in place from frame
+    // to frame: that the pool spreads and dries is checked in checks/blood.test.mjs
+    // and on the muzzle in checks/studio.mjs, where the camera holds still.
+    // The thresholds were read off a 1280 × 720 frame; scale them to the frame.
+    const scale=(width/1280)**2
+    if(blood.bite&&blood.spray&&blood.away){
+      assert.ok(blood.bite.spray>=300*scale&&blood.spray.spray>=500*scale,'no spray in the frame of the bite')
+      assert.ok(blood.land.spray>=200*scale&&blood.rest.spray>=80*scale,'no pool under the prey while it feeds')
+      // Undefined only where the pool was not measured. A pool that has
+      // vanished reads zero, and fails.
+      if(blood.away.pool!==undefined)assert.ok(blood.crust.pool>=60&&blood.away.pool>=60,'the pool did not stay after the wolf drew back')
+      for(const [label,b] of Object.entries(blood))assert.ok(b.top<150,'blood glows in '+label)
+      console.log('Blood at the kill passed.')
     }
   }
   writeFileSync(out+'.json',JSON.stringify(info,null,2))

@@ -9,6 +9,7 @@ import {Creature} from './animal.ts'
 import {Weather} from './effects.ts'
 import {Optics} from './optics.ts'
 import {PlantedMarks} from './prints.ts'
+import {Departure} from './braking.ts'
 
 import {FollowCamera} from './camera.ts'
 
@@ -40,6 +41,7 @@ export class View extends FollowCamera {
     this.land=new Landscape(this.scene,forest,quality)
     this.sky=new Weather(this.scene)
     this.wolf=new Creature()
+    this.wolf.leave=new Departure()
     // Every animal the game can draw is built once. A hunt shows its own roster.
     this.actors=Object.fromEntries(species.slice(1).map(k=>[k,new Creature(k)])) as Record<PreyKind,Creature>
     this.scene.add(this.wolf.group,...Object.values(this.actors).map(a=>a.group))
@@ -66,6 +68,7 @@ export class View extends FollowCamera {
     for(const a of Object.values(this.actors))a.fur.visible=quality==='high'
     this.sky.tracks.deformed=quality!=='low'
     this.sky.spray.enabled=quality!=='low'
+    this.sky.blood.detail(quality)
     this.sky.snow.geometry.setDrawRange(0,quality==='low'?960:quality==='medium'?2100:3300)
     this.resize()
   }
@@ -87,6 +90,9 @@ export class View extends FollowCamera {
     this.elapsed=0
     this.sky.breath.fill(0)
     this.sky.spray.reset()
+    this.sky.blood.reset()
+    this.wolf.leave?.reset()
+    for(const animal of [this.wolf,...Object.values(this.actors)])animal.gore.value.set(0,0,0,0)
     this.marks.reset()
     this.sky.nextBreath=this.sky.clock+.1
     this.sky.puff.geometry.attributes.position.needsUpdate=true
@@ -116,7 +122,9 @@ export class View extends FollowCamera {
       (.34+.73*spec.body)*smooth(12,6,h.gap))
     const trail=this.marks.update(h,this.wolf)
     this.land.update(this.camera,this.wolf.group.position,this.angle,this.elapsed,trail)
-    this.sky.update(h,this.wolf,this.actors,dt*h.timeScale,this.canvas.height,trail)
+    // Which flank of the wolf the camera looks from: +1 its right, -1 its left.
+    const side=-Math.sign(Math.sin(this.angle-h.wolf.yaw))||1
+    this.sky.update(h,this.wolf,this.actors,dt*h.timeScale,this.canvas.height,trail,side)
     this.land.mirror.draw(this.renderer,this.scene,this.camera,this.wolf.group.position,this.land.sky,this.quality==='high')
     if(this.lens)this.lens.render(this.renderer,this.scene,this.camera,this.land.daylight,this.distance+.22,smooth(.3,2.6,h.finishTime))
     else this.renderer.render(this.scene,this.camera)

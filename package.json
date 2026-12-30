@@ -23,6 +23,7 @@
     "poses": "node tools/poses.mjs",
     "portrait": "node tools/portrait.mjs",
     "check:visual": "node checks/visual.mjs",
+    "check:blood": "WIDTH=${WIDTH:-1280} node checks/visual.mjs catch bite spray land rest contact crust leave away",
     "check:quality": "node checks/quality.mjs",
     "check:comparison": "node checks/comparison.mjs"
   },

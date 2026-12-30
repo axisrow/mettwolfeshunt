@@ -8,7 +8,7 @@ import {ground} from './terrain.ts'
 import {groom,pelage} from './pelage.ts'
 import {anatomy} from './details.ts'
 import {faceUV,features,lightFace} from './faces.ts'
-import {Braking} from './braking.ts'
+import {Braking,Departure} from './braking.ts'
 const V=T.Vector3
 
 
@@ -141,6 +141,10 @@ export class Creature {
   eyes:T.Mesh[]=[]
   appendages:T.Mesh[]
   mouth=new V()
+  // How much blood the coat wears, and how dry it is. Nothing sets it outside a kill.
+  gore={value:new T.Vector4()}
+  // Set only by the game: how the wolf draws back from its prey.
+  leave?:Departure
   basic:T.BufferGeometry
   detailed:T.BufferGeometry
   fast:T.MeshBasicMaterial
@@ -160,12 +164,12 @@ export class Creature {
     this.rest=rest
     const tex=kind==='wolf'?maps.pelt:maps[kind]
     groom(mesh,kind)
-    const material=pelage(kind,tex,this.breathing)
+    const material=pelage(kind,tex,this.breathing,false,this.gore)
     this.basic=skin(kind,true).mesh
     this.detailed=mesh
     this.full=material
     this.fast=new T.MeshBasicMaterial({map:tex,color:0xd9dce1})
-    lightFace(this.fast,kind==='wolf'?maps.mask:maps.faces)
+    lightFace(this.fast,kind==='wolf'?maps.mask:maps.faces,kind,this.gore)
     this.mesh=new T.SkinnedMesh(mesh,material)
     this.mesh.castShadow=true
     this.mesh.receiveShadow=true
@@ -180,7 +184,7 @@ export class Creature {
     this.mesh.bind(new T.Skeleton(this.bones))
     this.mesh.normalizeSkinWeights()
     this.group.add(this.mesh)
-    const furmat=pelage(kind,tex,this.breathing,true)
+    const furmat=pelage(kind,tex,this.breathing,true,this.gore)
     this.fur=new T.SkinnedMesh(coat(mesh,kind),furmat)
     this.fur.receiveShadow=true
     this.fur.frustumCulled=false
@@ -439,11 +443,13 @@ export class Creature {
     const kind=this.kind,hare=this.hare,wolf=kind==='wolf'
     const a=wolf?hunt.wolf:hunt.animals[kind]
     const feeding=(hunt.phase==='feeding'||hunt.phase==='won')&&(wolf||kind===hunt.target)
-    const p=this.motion.animate(hunt,t,kind)
+    this.leave?.track(hunt,this.rest)
+    const at=this.leave&&this.leave.back>0?this.leave.spot:a
+    const p=this.motion.animate(hunt,t,kind,wolf?this.leave?.lift(hunt.finishTime)??0:0)
     const b=this.bones,r=this.rest
-    const gnd=flat?0:ground(a.x,a.z)
+    const gnd=flat?0:ground(at.x,at.z)
     const c=Math.cos(a.yaw),s=Math.sin(a.yaw)
-    const dy=(f:number,right=0)=>flat?0:ground(a.x+s*f+c*right,a.z-c*f+s*right)-gnd
+    const dy=(f:number,right=0)=>flat?0:ground(at.x+s*f+c*right,at.z-c*f+s*right)-gnd
     const half=hare?.139:.35*this.size
     const pitch=clamp(Math.atan2(dy(half)-dy(-half),half*2),-.42,.42)
     const cross=clamp(Math.atan2(dy(0,.17)-dy(0,-.17),.34),-.32,.32)
@@ -471,7 +477,7 @@ export class Creature {
       mix(Math.sin(t*(hare?4.7:2.9)),Math.cos(a.cycle*Math.PI*2),speed)*(feeding&&!wolf?1-settle:1),
       wolf?hunt.follow:clamp(a.turn*.12,-1,1),speed)
     const air=feeding?(hunt.contact?.[wolf?'wolf':'quarry']?.lift??0)*(1-settle):a.lift
-    this.group.position.set(a.x,gnd+air,a.z)
+    this.group.position.set(at.x,gnd+air,at.z)
     this.group.rotation.set(pitch,-a.yaw,cross+lean,'YXZ')
     if(!wolf&&feeding){
       const w=hunt.wolf
@@ -577,7 +583,7 @@ export class Creature {
     if(feeding&&!wolf)this.settleLimbs(hunt.finishTime,flat)
     if(wolf&&feeding&&hunt.contact){
       this.braking??=new Braking()
-      this.braking.apply(hunt,b,r,this.group,flat,(i,j,x)=>this.lane(i,j,x))
+      this.braking.apply(hunt,b,r,this.group,flat,(i,j,x)=>this.lane(i,j,x),this.leave)
     }
     const gaze=t+({wolf:0,hare:1.04,roe:2.33,fox:.53,boar:1.76,opossum:2.1})[kind]
     const blink=smooth(.98,.999,Math.cos(gaze*1.67+.55*Math.sin(gaze*.92)))
