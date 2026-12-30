@@ -1,7 +1,10 @@
-import {build} from 'esbuild'
+import {build,transform} from 'esbuild'
 import {createHash} from 'node:crypto'
 import {readFileSync as file, writeFileSync, readdirSync, mkdirSync} from 'node:fs'
 import {extname} from 'node:path'
+
+// Comments and indentation of the stylesheet are for the source, not for the document.
+const css=(await transform(file('src/style.css','utf8'),{loader:'css',minify:true})).code
 
 // The document is UTF-8: keep Cyrillic as is instead of six-byte \u escapes.
 const bundle=(entry,format,web)=>build({
@@ -55,7 +58,7 @@ function page(web){
   const rules=fonts.map(({family,weight,subset,name,data})=>
     `@font-face{font-family:${family};src:url(${url(name,'font/woff2',data)}) format("woff2");font-weight:${weight};font-display:swap;${subset==='cyrillic'?'unicode-range:U+0400-045F,U+0490-0491,U+2116;':''}}`)
   const i18n=web?'<script src="'+asset('i18n.js',dictionary)+'" charset="utf-8"></script>':'<script>'+dictionary.replace(/<\/script/gi,'<\\/script')+'</script>'
-  const head = `<!DOCTYPE html><html lang="ru" class="pending"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Matt Wolfe's AI Animal Channel</title><link rel="icon" href="data:,">${i18n}<style>${rules.join('')}${file('src/style.css','utf8')}</style></head>`
+  const head = `<!DOCTYPE html><html lang="ru" class="pending"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Matt Wolfe's AI Animal Channel</title><link rel="icon" href="data:,">${i18n}<style>${rules.join('')}${css}</style></head>`
   const cover=url('cover.webp','image/webp',file('assets/cover.webp'))
   const markup=file('src/menu.html','utf8').replace('COVER_ART',cover)
     .replace(/PORTRAIT_(hare|roe|boar|fox|opossum)/g,(_,kind)=>url(kind+'-portrait.webp','image/webp',file('art/portraits/'+kind+'.webp')))

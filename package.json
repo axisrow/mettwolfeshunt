@@ -21,6 +21,7 @@
     "check:motion": "node checks/studio.mjs",
     "studio": "node tools/studio.mjs",
     "poses": "node tools/poses.mjs",
+    "portrait": "node tools/portrait.mjs",
     "check:visual": "node checks/visual.mjs",
     "check:quality": "node checks/quality.mjs",
     "check:comparison": "node checks/comparison.mjs"

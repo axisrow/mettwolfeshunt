@@ -9,7 +9,7 @@ import {t,readLanguage,setLanguage,translate,prey,preyObject,type Language} from
 
 const el=<E extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<E>(s)!
 const button=(name:string)=>el<HTMLButtonElement>('[data-action="'+name+'"]')
-const all=(s:string)=>Array.from(document.querySelectorAll<HTMLElement>(s))
+const all=<E extends HTMLElement=HTMLElement>(s:string)=>Array.from(document.querySelectorAll<E>(s))
 const clock=(s:number)=>[Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')
 const cover=el('#cover'),shade=el('#shade'),screen=el<HTMLCanvasElement>('#world')
 const hud=el('#hud'),sound=new FieldAudio()
@@ -116,6 +116,22 @@ for(const btn of all('[data-level]'))btn.onclick=()=>{
   save()
 }
 for(const btn of all('[data-animal]'))btn.onclick=()=>choose(btn.dataset.animal as typeof preference)
+// The ordinary quarry is a tape. Arrows appear once it holds more cards than
+// fit, each moves it by one card, and they grey out at either end.
+const tape=el('.tape'),arrows=all<HTMLButtonElement>('.ribbon>.round')
+function ribbon(){
+  const end=tape.scrollWidth-tape.clientWidth
+  for(const btn of arrows){
+    btn.hidden=end<2
+    btn.disabled=+btn.dataset.step!<0?tape.scrollLeft<2:tape.scrollLeft>end-2
+  }
+}
+for(const btn of arrows)btn.onclick=()=>{
+  // Neighbouring cards lie one card and one gap apart.
+  const [first,second]=tape.children as HTMLCollectionOf<HTMLElement>
+  tape.scrollBy({left:+btn.dataset.step!*(second.offsetLeft-first.offsetLeft),behavior:reduced?'auto':'smooth'})
+}
+tape.onscroll=ribbon
 option.value=chosenQuality?quality:'auto'
 picker.value=lang
 picker.onchange=()=>{
@@ -208,7 +224,10 @@ function ui(){
       const kind=btn.dataset.animal
       btn.hidden=!!round&&(alone?kind!=='opossum':kind==='opossum')
       btn.setAttribute('aria-pressed',String(kind===which))
+      // A chosen card that the tape has scrolled past comes back into view.
+      if(kind===which&&btn.parentElement===tape)tape.scrollLeft=btn.offsetLeft-tape.offsetLeft
     }
+    ribbon()
   }
   if(popup){
     const first=el('#'+popup).querySelector<HTMLElement>(
@@ -545,6 +564,7 @@ window.addEventListener('resize',()=>{
   view?.resize()
   meter.reset()
   if(popup==='settings')showStats()
+  if(popup==='guide')ribbon()
   redraw()
   reseed()
 })
