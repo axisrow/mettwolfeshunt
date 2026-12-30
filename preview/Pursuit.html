@@ -9,10 +9,25 @@
 *{box-sizing:border-box}
 :root{color-scheme:dark;font:16px/1.45 system-ui,sans-serif;color:#f5f8fc;background:#0b141e;--gold:#ffcf8a}
 body{min-height:100svh;margin:0;display:grid;align-items:center;background:radial-gradient(ellipse at 50% 35%,#263d50,transparent 71%)}
-main{width:min(94vw,1152px,max(680px,calc((100svh - 200px)*16/9)));margin:0 auto;padding:24px 0}
-header,footer,.chapters,.brand,.play{display:flex;align-items:center}
-header,footer{justify-content:space-between;gap:12px}
-header{margin-bottom:20px}
+main{display:grid;grid-template-columns:1fr auto auto;gap:17px 26px;align-items:center;width:min(94vw,1920px,max(690px,calc((100svh - 205px)*16/9)));margin:0 auto;padding:22px 0}
+footer,.chapters,.brand,.play,.tools,.steps,.rates{display:flex;align-items:center}
+header{display:contents}
+footer{justify-content:space-between;gap:12px}
+video,footer{grid-column:1/-1}
+.tools{gap:16px;justify-self:end}
+.steps,.rates{padding:3px;gap:2px;border-radius:8px;background:#0d1924;border:1px solid #d5e5f02a}
+.tools button{padding:0 10px;height:32px;min-width:32px;border-radius:5px;font-size:13px;font-variant-numeric:tabular-nums}
+.steps button{display:grid;place-items:center}
+.steps svg{width:12px;height:12px}
+.steps #toggle{display:flex;align-items:center;gap:6px;padding:0 7px;background:#23384a}
+.steps span{min-width:9ch;text-align:center;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+#toggle[aria-pressed=false] .pause,#toggle[aria-pressed=true] .start{display:none}
+video:not([controls]){cursor:pointer}
+#frame{color:var(--gold)}
+.tools button[aria-pressed=true]{color:var(--gold);background:#263b4b}
+.tools button:hover{background:#2c4253;text-decoration:none}
+button:disabled{opacity:.52}
+.play{grid-column:3;grid-row:1;justify-self:end}
 a{color:inherit;text-decoration:none}
 .brand{gap:.65em;color:var(--gold);font-size:clamp(11px,1.3vw,14px);font-weight:650;letter-spacing:.025em}
 .brand svg{width:2em;flex:none}
@@ -20,36 +35,74 @@ h1{font-size:clamp(25px,3.8vw,40px);line-height:1.13;letter-spacing:-.03em;margi
 .play{gap:9px;background:var(--gold);color:#13202c;padding:12px 19px;font-weight:700;font-size:15px;border-radius:8px}
 .play svg{width:13px}
 video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#07111a;border-radius:12px;box-shadow:0 12px 45px #040b1350}
-footer{margin-top:17px;font-size:14px}
+footer{font-size:14px}
 .chapters{gap:clamp(12px,2.4vw,27px)}
 button{font:inherit;font-weight:600;background:transparent;color:inherit;padding:5px 0;cursor:pointer;border:none}
 time{font-variant-numeric:tabular-nums;color:var(--gold);margin-right:.45em}
 footer a{color:#d5e5f0;padding:5px 0}
+.more{display:flex;align-items:center;gap:clamp(12px,2.4vw,27px);flex-wrap:wrap}
 .turn svg{width:.9em;height:.9em;vertical-align:-.04em;margin-left:.24em}
 button:hover,footer a:hover,.brand:hover{color:var(--gold);text-decoration:underline}
 .play:hover{background:#ffdfad}
 :focus-visible{outline:2px solid var(--gold);outline-offset:4px}
-@media(max-width:680px){
-  header{align-items:center;position:relative;padding-top:30px}
-  .brand{position:absolute;top:0;left:0}
-  h1{font-size:clamp(18px,5.2vw,27px);margin:0}
-  footer{flex-direction:column;align-items:start;gap:19px;margin-top:12px}
-  .chapters{width:100%;justify-content:space-between;gap:4px}
-  button{font-size:clamp(12px,3.4vw,15px);text-align:left}
-  time{display:block}
+@media(max-width:990px),(max-height:700px){
+  main{padding:14px 0;gap:12px;width:min(94vw,max(665px,calc((100svh - 154px)*16/9)))}
+  h1{font-size:25px}
+  .brand{font-size:11px}
   .play{font-size:13px;padding:8px 13px;gap:7px}
   .play svg{width:10px}
+  .tools{gap:9px}
+  .tools button{padding:0 8px}
+  .tools button,.steps span{font-size:12px}
+  .chapters,.more{gap:14px}
+  footer{font-size:13px}
 }
-@media(max-height:500px) and (orientation:landscape){
-  main{padding:10px 0;width:min(94vw,calc((100svh - 102px)*16/9))}
-  .brand,footer a{display:none}
-  h1{font-size:18px;margin:0}
-  header{margin-bottom:9px;padding-top:0}
-  .play{font-size:12px;padding:5px 10px}
-  footer{margin-top:7px}
+@media(min-width:711px) and (max-width:870px),(min-width:711px) and (max-height:660px){
+  .turn{display:none}
+}
+@media(max-width:710px) and (min-height:501px){
+  main{position:relative;grid-template-columns:1fr auto;gap:12px 5px;padding:42px 0 10px;width:min(94vw,calc((100svh - 264px)*16/9))}
+  .brand{position:absolute;top:11px;left:0}
+  h1{font-size:clamp(18px,5.2vw,27px);margin:0}
+  .play{grid-column:2}
+  .tools{grid-column:1/-1;grid-row:3;justify-self:stretch;justify-content:space-between}
+  .tools button{padding:0 6px}
+  .steps,.rates{padding:2px}
+  footer{flex-direction:column;align-items:start;gap:14px}
+  .chapters{width:100%;justify-content:space-between;gap:4px}
+  .more{width:100%;justify-content:space-between;gap:8px;font-size:12px}
+  .chapters button{font-size:clamp(12px,3.4vw,15px);text-align:left}
+  time{display:block}
+}
+@media(min-width:711px) and (max-height:568px){
+  main{width:min(94vw,calc((100svh - 154px)*16/9))}
+  .brand,.turn{display:none}
+  h1{margin-top:0;font-size:19px}
+  .tools button{padding-inline:6px}
+}
+@media(max-height:500px){
+  main{gap:8px;padding:8px 0;width:min(94vw,calc((100svh - 98px)*16/9))}
+  .brand,.more{display:none}
+  h1{font-size:16px;margin:0}
+  .play{font-size:12px;padding:6px 9px}
+  .steps,.rates{padding:2px;gap:1px}
+  .tools{gap:6px}
+  .tools button{font-size:11px;min-width:26px;height:26px;padding:0 5px}
+  .steps #toggle{padding:0 4px;gap:3px}
   .chapters{width:100%;justify-content:space-between;gap:3px}
-  button{font-size:12px}
-  time{display:inline}
+  .chapters button{font-size:12px}
+}
+@media(max-height:412px),(max-height:500px) and (max-width:560px){
+  h1{display:none}
+  .tools{grid-column:1/3;grid-row:1;justify-self:start}
+  time{margin-right:3px}
+  .chapters button{font-size:11px}
+}
+@media(max-width:370px){
+  .tools button{min-width:25px;font-size:11px;padding:0 5px}
+  .steps #toggle{padding:0 3px;gap:3px}
+  .steps span{font-size:11px}
+  footer{font-size:11px}
 }
 </style>
 </head>
@@ -65,26 +118,117 @@ button:hover,footer a:hover,.brand:hover{color:var(--gold);text-decoration:under
     </div>
     <a class="play" href="../"><svg viewBox="0 0 14 16" fill="currentColor" aria-hidden="true"><path d="M1 1 13 8 1 15Z"/></svg>Играть</a>
   </header>
+  <div class="tools">
+    <div class="steps" role="group" aria-label="Просмотр по кадрам">
+      <button data-step="-1" title="Предыдущий кадр (,)" aria-label="Предыдущий кадр" aria-keyshortcuts=","><svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M1 1h2v12H1zM13 1v12L4 7z"/></svg></button>
+      <button id="toggle" aria-pressed="false" aria-label="Воспроизвести" title="Воспроизвести">
+        <svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path class="start" d="M2 0v14l11-7z"/><path class="pause" d="M2 1h4v12H2zM8 1h4v12H8z"/></svg>
+        <span><b id="frame">1</b> / 560</span>
+      </button>
+      <button data-step="1" title="Следующий кадр (.)" aria-label="Следующий кадр" aria-keyshortcuts="."><svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M11 1h2v12h-2zM1 1v12l9-6z"/></svg></button>
+    </div>
+    <div class="rates" role="group" aria-label="Скорость воспроизведения">
+      <button data-rate="0.25" aria-pressed="false">¼×</button>
+      <button data-rate="0.5" aria-pressed="false">½×</button>
+      <button data-rate="1" aria-pressed="true">1×</button>
+    </div>
+  </div>
   <video controls playsinline preload="metadata" poster="Pursuit.webp" src="Pursuit.mp4" aria-label="Лёгкий режим. Волк поворачивает, догоняет зайца и прыгает по сигналу."></video>
   <footer>
     <nav class="chapters" aria-label="Перейти к моменту записи">
       <button data-start="0"><time datetime="PT0S">0:00</time>Повороты</button>
-      <button data-start="9"><time datetime="PT9S">0:09</time>Подсказка</button>
+      <button data-start="9"><time datetime="PT9S">0:09</time>Погоня</button>
       <button data-start="12"><time datetime="PT12S">0:12</time>Прыжок</button>
+      <button data-start="13.8"><time datetime="PT13.8S">0:14</time>Захват</button>
     </nav>
-    <a class="turn" href="../motion/#turn">Разворот по кадрам <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3H13V12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    <div class="more">
+      <a class="compare" href="../comparison/#leap">Графика до и после</a>
+      <a class="turn" href="../motion/#turn">Разворот по кадрам <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3H13V12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    </div>
   </footer>
 </main>
 <script>
-if(location.protocol==='file:'){
+if(location.protocol==='file:'||location.pathname.endsWith('/Pursuit.html')){
   document.querySelector('.play').href='../dist/index.html'
   document.querySelector('.turn').href='Motion.html#turn'
+  document.querySelector('.compare').href='Comparison.html#leap'
 }
 const clip=document.querySelector('video')
+const frame=document.getElementById('frame')
+const comparison=document.querySelector('.compare')
+const toggle=document.getElementById('toggle')
+const steps=document.querySelectorAll('[data-step]')
+const rates=document.querySelectorAll('[data-rate]')
+const fps=30,last=559
+const moments={entry:0,forest:207,signal:383,leap:407,contact:518}
+const shots=Object.keys(moments)
+const nearest=n=>shots.reduce((a,b)=>Math.abs(n-moments[a])<Math.abs(n-moments[b])?a:b)
+const index=()=>Math.min(last,Math.floor(clip.currentTime*fps+1e-5))
+function display(n){
+  const shot=nearest(n)
+  if(comparison.hash!=='#'+shot)comparison.hash=shot
+  frame.textContent=String(n+1)
+  steps[0].disabled=n===0
+  steps[1].disabled=n===last
+}
+function showFrame(n){
+  clip.pause()
+  // The native controls cover the jump cue and the planted paws on pause.
+  clip.controls=false
+  const next=Math.max(0,Math.min(last,n))
+  // Seek inside the frame to avoid rounding to its predecessor.
+  clip.currentTime=(next+.5)/fps
+  display(next)
+}
+function play(){
+  clip.controls=true
+  clip.play().catch(()=>clip.focus())
+}
+toggle.onclick=()=>clip.paused?play():clip.pause()
+clip.addEventListener('click',()=>{if(!clip.controls)play()})
+for(const event of ['play','pause','ended']){
+  clip.addEventListener(event,()=>{
+    const playing=!clip.paused&&!clip.ended
+    toggle.setAttribute('aria-pressed',String(playing))
+    toggle.title=playing?'Пауза':'Воспроизвести'
+    toggle.setAttribute('aria-label',toggle.title)
+    if(playing)clip.controls=true
+  })
+}
+function jumpToShot(){
+  const target=moments[location.hash.slice(1)]
+  if(Number.isInteger(target))showFrame(target)
+}
+display(0)
+if(clip.readyState>=1)jumpToShot()
+else clip.addEventListener('loadedmetadata',jumpToShot,{once:true})
+window.addEventListener('hashchange',jumpToShot)
+for(const event of ['timeupdate','pause','seeked','ended']){
+  clip.addEventListener(event,()=>display(index()))
+}
+if(clip.requestVideoFrameCallback){
+  const show=(_,info)=>{
+    if(!clip.paused&&!clip.seeking)display(Math.round(info.mediaTime*fps))
+    clip.requestVideoFrameCallback(show)
+  }
+  clip.requestVideoFrameCallback(show)
+}
+for(const button of steps)button.onclick=()=>showFrame(index()+Number(button.dataset.step))
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||e.defaultPrevented)return
+  if(e.code==='Comma'||e.code==='Period'){
+    e.preventDefault()
+    showFrame(index()+(e.code==='Period'?1:-1))
+  }
+})
+for(const b of rates)b.onclick=()=>{clip.playbackRate=Number(b.dataset.rate)}
+clip.addEventListener('ratechange',()=>{
+  for(const b of rates)b.setAttribute('aria-pressed',String(clip.playbackRate===Number(b.dataset.rate)))
+})
 for(const button of document.querySelectorAll('button[data-start]')){
   button.addEventListener('click',()=>{
     clip.currentTime=Number(button.dataset.start)
-    clip.play().catch(()=>clip.focus())
+    play()
   })
 }
 </script>

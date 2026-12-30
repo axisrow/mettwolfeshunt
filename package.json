@@ -18,7 +18,8 @@
     "studio": "node tools/studio.mjs",
     "poses": "node tools/poses.mjs",
     "check:visual": "node checks/visual.mjs",
-    "check:quality": "node checks/quality.mjs"
+    "check:quality": "node checks/quality.mjs",
+    "check:comparison": "node checks/comparison.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^6.0.0",

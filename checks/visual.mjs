@@ -1,13 +1,16 @@
-/** Capture the same camera and pursuit in each graphics revision. No network,
- * test hooks into the engine or non-game graphics. Advance every simulation
+/** Capture the same camera and pursuit in each graphics revision. No external
+ * requests, engine hooks or non-game graphics. Advance every simulation
  * frame, skipping only GPU draws between the requested reference frames.
  * WIDTH=1280 TAG=sample npm run check:visual -- entry forest leap
+ * WEB=1 WIDTH=1920 TAG=web npm run check:visual -- forest signal leap contact
  * FILM=1 WIDTH=1920 TAG=pursuit npm run check:visual
  * ANIMAL=roe TAG=roe npm run check:visual -- signal leap contact */
 import assert from 'node:assert/strict'
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
+import {createServer} from 'node:http'
 import {chromium} from '@playwright/test'
 import {PNG} from 'playwright-core/lib/utilsBundle'
+import {serve} from '../tools/preview.mjs'
 
 const width=Number(process.env.WIDTH??1920),quality=process.env.CHECK_QUALITY??'high'
 const animal=process.env.ANIMAL??'hare'
@@ -16,12 +19,13 @@ const animal=process.env.ANIMAL??'hare'
 const replays={hare:[374,416],roe:[610,652],boar:[283,325],fox:[444,488]}
 assert.ok(Object.hasOwn(replays,animal))
 const [signal,caught]=replays[animal],launch=signal+23
-const tag=process.env.TAG??animal+'-capture',out='work/visual/'+tag
+const web=process.env.WEB==='1'
+const tag=process.env.TAG??animal+(web?'-web':'-capture'),out='work/visual/'+tag
 assert.match(tag,/^[a-zA-Z0-9._-]+$/)
 assert.ok(width>=640&&Number.isInteger(width/16))
 const film=process.env.FILM==='1'
 const full=process.argv.slice(2)
-const standard=['entry','profile','forest','signal','leap','contact']
+const standard=['entry','profile','quarter','face','forest','signal','leap','contact']
 const requested=name=>!film&&(!full.length?standard:full).includes(name)
 mkdirSync(film?out:'work/visual',{recursive:true})
 const start=Date.now()
@@ -31,13 +35,18 @@ const browser=await chromium.launch({
   args:['--enable-unsafe-swiftshader',...angle]
 })
 const page=await browser.newPage({viewport:{width,height:width*9/16},deviceScaleFactor:1})
+const server=web?createServer(serve):null
+let origin=''
 const errors=[]
 page.on('pageerror',err=>errors.push(err.message))
 page.on('console',m=>{
   if(m.type()==='error')errors.push(m.text().slice(-2700))
   else if(m.type()==='info'&&m.text().includes('ANGLE'))console.log(m.text())
 })
-page.on('request',req=>{if(/^https?:/.test(req.url()))errors.push(req.url())})
+page.on('request',req=>{
+  if(/^https?:/.test(req.url())&&!(origin&&req.url().startsWith(origin+'/')))errors.push(req.url())
+})
+page.on('response',resp=>{if(!resp.ok())errors.push(resp.url()+' '+resp.status())})
 const info={}
 const capture=async (label,frame)=>{
   const stat=await page.evaluate(i=>window.advance(i),frame)
@@ -47,33 +56,59 @@ const capture=async (label,frame)=>{
   const path=video?out+'/'+String(label).padStart(4,'0')+'.jpg':out+'-'+label+'.png'
   if(video)await page.screenshot({path,quality:96,timeout:180000})
   else await page.screenshot({path,timeout:180000})
-  if(label==='entry'&&quality==='high'){
+  if((label==='entry'||label==='profile')&&quality==='high'){
     const {width:w,height:h,data}=PNG.sync.read(readFileSync(path))
     // The grey mantle and snow in this rectangle should never be black.
     // Unbounded MSAA strand gradients once contaminated thousands of pixels.
+    const [left,right,top,bottom]=label==='entry'?[.429,.568,.38,.8]:[.388,.60,.424,.567]
     let black=0
-    for(let y=Math.floor(h*.38);y<h*.8;y++)for(let x=Math.floor(w*.429);x<w*.568;x++){
+    for(let y=Math.floor(h*top);y<h*bottom;y++)for(let x=Math.floor(w*left);x<w*right;x++){
       const i=(y*w+x)*4
       if(Math.max(data[i],data[i+1],data[i+2])<=5)black++
     }
-    console.log('Black pixels on the coat',black)
+    console.log('Black pixels on the coat',label,black)
     assert.ok(black<.000045*w*h,'black spots on the coat')
   }
   info[label]=stat
   if(label==='signal')assert.match(stat.jump,/Прыгайте/)
-  if(label==='contact')assert.ok(stat.hidden)
+  if(label==='contact'){
+    assert.ok(stat.hidden)
+    if(animal==='hare'&&quality==='high'&&width>=1280){
+      // Top of the white hare's head in the deterministic closing shot.
+      // A missing mip chain made the whole area as dark as the ear tips.
+      const {width:w,height:h,data}=PNG.sync.read(readFileSync(path))
+      const patch=[]
+      for(let y=Math.round(h*.677);y<h*.694;y++){
+        for(let x=Math.round(w*.653);x<w*.663;x++){
+          const i=(y*w+x)*4
+          patch.push((data[i]+data[i+1]+data[i+2])/3)
+        }
+      }
+      const median=patch.sort((a,b)=>a-b)[patch.length>>1]
+      console.log('White hare forehead, median RGB',Math.round(median))
+      assert.ok(median>105,'Missing white fur texture on the hare')
+    }
+  }
 }
 try{
-  await page.context().setOffline(true)
-  await page.goto('about:blank')
-  await page.evaluate(()=>{
+  const controlTime=()=>{
     let now=1000,queue=[]
     performance.now=()=>now
     window.requestAnimationFrame=fn=>queue.push(fn)
     window.tick=ms=>{now+=ms;const q=queue;queue=[];for(const f of q)f(now)}
     window.painting=()=>queue.length>1
-  })
-  await page.setContent(readFileSync('dist/index.html','utf8'),{timeout:120000})
+  }
+  if(server){
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+    origin='http://127.0.0.1:'+server.address().port
+    await page.addInitScript(controlTime)
+    await page.goto(origin+'/')
+  }else{
+    await page.context().setOffline(true)
+    await page.goto('about:blank')
+    await page.evaluate(controlTime)
+    await page.setContent(readFileSync('dist/index.html','utf8'),{timeout:120000})
+  }
   await page.evaluate(()=>document.fonts.ready)
   await page.evaluate(({q,animal,launch,caught})=>{
     const el=s=>document.querySelector(s)
@@ -106,8 +141,29 @@ try{
         return fn(...a)
       }
     }
+    // The full-resolution prey skin is first seen partway through the
+    // approach. Never skip its texture upload or mip generation during a
+    // skipped draw. Only the mirror target is regenerated every frame.
+    const targets=new WeakSet()
+    const attach=gl.framebufferTexture2D.bind(gl)
+    gl.framebufferTexture2D=(...a)=>{
+      if(a[3])targets.add(a[3])
+      return attach(...a)
+    }
+    // Track bindings here to avoid a synchronous read back from WebGL
+    // on every skipped reflection.
+    const units=new Map()
+    let active=gl.getParameter(gl.ACTIVE_TEXTURE)
+    const activate=gl.activeTexture.bind(gl),bind=gl.bindTexture.bind(gl)
+    gl.activeTexture=unit=>{active=unit;activate(unit)}
+    gl.bindTexture=(target,texture)=>{
+      if(target===gl.TEXTURE_2D)units.set(active,texture)
+      bind(target,texture)
+    }
     const mipmaps=gl.generateMipmap.bind(gl)
-    gl.generateMipmap=(...a)=>{if(draw||pos===0)mipmaps(...a)}
+    gl.generateMipmap=target=>{
+      if(draw||pos===0||target!==gl.TEXTURE_2D||!targets.has(units.get(active)))mipmaps(target)
+    }
     const key=(code,on)=>window.dispatchEvent(new KeyboardEvent(on?'keydown':'keyup',{code,bubbles:true,cancelable:true}))
     // Both turns on foot, pursuit, jump on cue and release upon contact.
     const input={7:['ArrowLeft',true],17:['ArrowLeft',false],23:['ArrowRight',true],
@@ -133,15 +189,41 @@ try{
     await page.evaluate(()=>window.tick(17))
   }
   assert.ok(await page.locator('#hud').isVisible())
+  if(server){
+    const count=await page.evaluate(()=>Object.keys(window.gameFiles).filter(n=>n.endsWith('-hd.webp')).length)
+    assert.ok(count>=5)
+    if(quality!=='low')await page.waitForFunction(n=>performance.getEntriesByType('resource')
+      .filter(r=>r.name.includes('-hd-')&&r.decodedBodySize>0).length>=n,count,{polling:100,timeout:120000})
+    await page.waitForLoadState('networkidle',{timeout:120000})
+    // The local HTTP build must pull these on its own. Leave interpolation
+    // on the game's normal clock, including across a same-page restart.
+    const streamed=await page.evaluate(()=>performance.getEntriesByType('resource')
+      .filter(r=>r.name.includes('-hd-')&&r.decodedBodySize>0).map(r=>new URL(r.name).pathname))
+    console.log('Streamed surface maps',streamed)
+    assert.equal(streamed.length,quality==='low'?0:count)
+  }
   if(requested('entry'))await capture('entry',-16)
-  if(requested('profile')){
+  const views=['profile','quarter','face','other']
+  if(views.some(requested)){
     await page.mouse.move(width*.5,300)
     await page.mouse.down()
     await page.mouse.move(width*.5-194,281)
     await page.mouse.wheel(0,-260)
     await page.mouse.up()
-    await capture('profile',-340)
-    if(!full.length||full.some(name=>!['entry','profile'].includes(name))){
+    if(requested('profile'))await capture('profile',-340)
+    else await page.evaluate(()=>window.advance(-340))
+    for(const [name,dx,dy] of [['quarter',-154,-47],['face',-125,0],['other',-89,0]]){
+      if(!['quarter','face','other'].some(requested))break
+      await page.mouse.move(width*.5,300)
+      await page.mouse.down()
+      await page.mouse.move(width*.5+dx,300+dy)
+      await page.mouse.up()
+      await page.evaluate(()=>window.advance(-340))
+      if(requested(name))await capture(name,-310)
+      else await page.evaluate(()=>window.advance(-310))
+      if(requested(name)&&!views.slice(views.indexOf(name)+1).some(requested))break
+    }
+    if(!full.length||full.some(name=>name!=='entry'&&!views.includes(name))){
       await page.evaluate(()=>{
         document.querySelector('[data-action=pause]').click()
         const r=Math.random
@@ -169,4 +251,6 @@ try{
   assert.deepEqual(errors,[])
 }finally{
   await browser.close()
+  server?.closeAllConnections()
+  server?.close()
 }

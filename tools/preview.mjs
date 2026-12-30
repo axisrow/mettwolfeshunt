@@ -9,13 +9,16 @@ const mime={
   '.mp4':'video/mp4'
 }
 
-// Only serve the built game, animation viewer and recorded example.
+// Only serve the built game, animation viewer and its visual comparisons.
 export function serve(req,res){
   const pathname=req.url.split('?')[0]
   const asset=/^\/assets\/[a-z0-9._-]+\.(js|bin|webp|mp3|woff2)$/i.test(pathname)
-  if(pathname==='/pursuit')return res.writeHead(308,{Location:'/pursuit/'}).end()
+  if(['/pursuit','/comparison'].includes(pathname))return res.writeHead(308,{Location:pathname+'/'}).end()
+  const image=/^\/comparison\/(entry|profile|quarter|face|forest|signal|leap|contact)-(before|after)\.webp$/.test(pathname)
   const file=asset?'dist/web'+pathname:
     ['/','/index.html'].includes(pathname)?'dist/web/index.html':
+    ['/comparison/','/comparison/index.html'].includes(pathname)?'preview/Comparison.html':
+    image?'preview'+pathname:
     ['/pursuit/','/pursuit/index.html'].includes(pathname)?'preview/Pursuit.html':
     ['/pursuit/Pursuit.mp4','/pursuit/Pursuit.webp'].includes(pathname)?'preview/'+pathname.split('/').pop():
     ['/motion','/motion/','/motion/index.html'].includes(pathname)?'preview/Motion.html':null
