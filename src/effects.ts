@@ -5,6 +5,9 @@ import {ground,ice} from './terrain.ts'
 import {fauna,type PreyKind} from './fauna.ts'
 import {type Creature} from './animal.ts'
 import {Spray} from './powder.ts'
+import {bloodField} from './snow.ts'
+import {extraMap,maps} from './assets.ts'
+import {Blood,markCapacity,poolSpan,clotTime,type Jet} from './blood.ts'
 
 function stamp(kind:'wolf'|'hoof'|'boar'|'opossum'|'fore'|'hind'|'contact'|'halo'|'steam'){
   const c=document.createElement('canvas')
@@ -126,6 +129,7 @@ class Decal {
 }
 class Tracks {
   deformed=true
+  private body={x:0,z:0}
   wolf:Decal
   hoof:Decal
   boar:Decal
@@ -177,8 +181,10 @@ class Tracks {
         }
       }
     }
-    const p=h.wolf
-    this.contact.push(p,p.yaw,.94,2.1,1,.031)
+    // The shadow under the wolf follows it as drawn, also while it draws back.
+    this.body.x=wolf.group.position.x
+    this.body.z=wolf.group.position.z
+    this.contact.push(this.body,h.wolf.yaw,.94,2.1,1,.031)
     for(const kind of h.kinds){
       const actor=actors[kind],a=h.animals[kind]
       if(!actor.group.visible||dist(a,h.wolf)>35)continue
@@ -192,9 +198,214 @@ class Tracks {
     }
     for(const i of [15,20,24,28]){
       const foot=new T.Vector3().setFromMatrixPosition(wolf.bones[i].matrixWorld)
-      if(foot.y-ground(foot.x,foot.z)<.147)this.contact.push(foot,p.yaw,.22,.33,.7,.021)
+      if(foot.y-ground(foot.x,foot.z)<.147)this.contact.push(foot,h.wolf.yaw,.22,.33,.7,.021)
     }
     for(const d of this.all)d.end()
+  }
+}
+// Blood at a kill. The pool and every stain take their light from the scene
+// like the snow under them, so none of it glows in the wolf's shadow. The
+// simulation is Blood; this only puts it on screen.
+class Gore {
+  model=new Blood()
+  private stains:T.InstancedMesh<T.PlaneGeometry,T.MeshStandardMaterial>
+  private info:T.InstancedBufferAttribute
+  private drops:T.Points<T.BufferGeometry,T.ShaderMaterial>
+  private buffer=new T.InterleavedBuffer(this.model.drops,8)
+  private clock={value:0}
+  private last=new T.Vector3()
+  private jerk:Jet={x:0,y:0,z:0}
+  private falling=0
+  private spits=0
+  private drips=0
+  private placed=1
+  private active=false
+  constructor(scene:T.Scene){
+    const atlas=extraMap('blood-hd',maps.blood)
+    const geometry=new T.PlaneGeometry(1,1)
+    geometry.rotateX(-Math.PI/2)
+    // window, then the centre of that window inside a tile, then the birth.
+    this.info=new T.InstancedBufferAttribute(new Float32Array(markCapacity*4),4)
+    geometry.setAttribute('info',this.info)
+    const material=new T.MeshStandardMaterial({map:maps.blood,transparent:true,depthWrite:false,
+      polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3})
+    material.customProgramCacheKey=()=>'blood'
+    material.onBeforeCompile=s=>{
+      s.uniforms.bloodDetail=atlas.tex
+      s.uniforms.bloodMix=atlas.mix
+      s.uniforms.bloodClock=this.clock
+      s.vertexShader='attribute vec4 info; varying vec4 vBlood;\n'+s.vertexShader
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nvBlood=info;')
+      s.fragmentShader=`uniform sampler2D bloodDetail; uniform float bloodMix; uniform float bloodClock;
+        varying vec4 vBlood;\n`+s.fragmentShader
+        .replace('#include <map_fragment>',`
+          // A drop looks at a window of the pool. Blood dries from scarlet to a dark crust.
+          vec2 fresh=((vMapUv-.5)*vBlood.x+vBlood.yz+.5)*vec2(.5,1.);
+          vec2 crust=fresh+vec2(.5,0.);
+          float clot=clamp((bloodClock-vBlood.w)/${clotTime}.,0.,1.);
+          vec4 stain=mix(mix(texture2D(map,fresh),texture2D(bloodDetail,fresh),bloodMix),
+            mix(texture2D(map,crust),texture2D(bloodDetail,crust),bloodMix),clot);
+          diffuseColor*=stain;
+        `)
+        .replace('#include <roughnessmap_fragment>',`
+          // A thin film soaks into the snow at once and is dull from the start.
+          float roughnessFactor=.78-.06*clot;`)
+    }
+    this.stains=new T.InstancedMesh(geometry,material,markCapacity)
+    this.stains.count=0
+    this.stains.frustumCulled=false
+    this.stains.receiveShadow=true
+    this.stains.renderOrder=5
+    // The first stain in the simulation is the pool, which the snow paints itself.
+    this.stains.setMatrixAt(0,locator.matrix.makeScale(0,0,0))
+    scene.add(this.stains)
+    const flight=new T.BufferGeometry()
+    this.buffer.setUsage(T.DynamicDrawUsage)
+    flight.setAttribute('position',new T.InterleavedBufferAttribute(this.buffer,3,0))
+    flight.setAttribute('velocity',new T.InterleavedBufferAttribute(this.buffer,3,3))
+    flight.setAttribute('size',new T.InterleavedBufferAttribute(this.buffer,1,6))
+    flight.setAttribute('age',new T.InterleavedBufferAttribute(this.buffer,1,7))
+    this.drops=new T.Points(flight,new T.ShaderMaterial({
+      lights:true,transparent:true,depthWrite:false,
+      uniforms:T.UniformsUtils.merge([T.UniformsLib.lights,{screenY:{value:900}}]),
+      vertexShader:`
+        uniform float screenY;
+        attribute vec3 velocity;
+        attribute float size;
+        attribute float age;
+        varying vec2 vFlow;
+        varying float vStretch;
+        varying float vAlpha;
+        void main(){
+          vec4 mv=modelViewMatrix*vec4(position,1.);
+          gl_Position=projectionMatrix*mv;
+          // A drop in flight is drawn out along its path, as seen on screen.
+          vec3 ahead=(modelViewMatrix*vec4(velocity,0.)).xyz;
+          vec2 course=vec2(ahead.x*projectionMatrix[0][0],ahead.y*projectionMatrix[1][1]);
+          vStretch=1.+1.6*min(1.,length(course)*.22);
+          vFlow=length(course)>.001?normalize(course):vec2(0.,1.);
+          vAlpha=smoothstep(0.,.012,age);
+          gl_PointSize=size>0.?clamp(screenY*size*2.8*vStretch/max(.1,-mv.z),1.5,26.):0.;
+          if(size<=0.)gl_Position=vec4(2.,2.,2.,1.);
+        }`,
+      fragmentShader:`
+        #include <common>
+        #include <lights_pars_begin>
+        varying vec2 vFlow;
+        varying float vStretch;
+        varying float vAlpha;
+        void main(){
+          vec2 q=vec2(gl_PointCoord.x-.5,.5-gl_PointCoord.y);
+          vec2 e=vec2(dot(q,vFlow)*2.,dot(q,vec2(-vFlow.y,vFlow.x))*2.*vStretch);
+          float d=length(e);
+          if(d>1.)discard;
+          vec3 n=normalize(vec3(e,sqrt(max(.02,1.-d*d))));
+          vec3 light=ambientLightColor;
+          #if NUM_HEMI_LIGHTS > 0
+            light+=getHemisphereLightIrradiance(hemisphereLights[0],n);
+          #endif
+          #if NUM_SUN_LIGHTS > 0
+            light+=sunLights[0].color*max(0.,dot(n,sunLights[0].direction));
+          #endif
+          gl_FragColor=vec4(vec3(.22,.012,.016)*light/PI,(1.-smoothstep(.78,1.,d))*vAlpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    }))
+    this.drops.frustumCulled=false
+    this.drops.renderOrder=10
+    scene.add(this.drops)
+  }
+  private place(i:number){
+    const m=this.model.marks,n=i*8,x=m[n],z=m[n+1],seed=m[n+7]
+    const {y,dx,df}=incline({x,z},m[n+2])
+    locator.position.set(x,y+.016,z)
+    locator.scale.set(m[n+3],1,m[n+4])
+    locator.rotation.set(df,-m[n+2],dx,'YXZ')
+    locator.updateMatrix()
+    this.stains.setMatrixAt(i,locator.matrix)
+    // A stain shows most of one lobe of the pool, each turned its own way.
+    this.info.setXYZW(i,m[n+6],(seed*7.31%1-.5)*.1,(seed*3.77%1-.5)*.1,m[n+5])
+  }
+  detail(quality:string){
+    this.model.level=quality==='high'?1:quality==='medium'?.7:.4
+  }
+  update(h:Hunt,wolf:Creature,actors:Record<PreyKind,Creature>,dt:number,size:number,side:number){
+    const m=this.model,c=h.contact
+    const feeding=h.phase==='feeding'&&!!c
+    if(feeding&&!this.active){
+      // The catch itself: the jaws close on the prey at the speed of the leap.
+      this.active=true
+      this.falling=this.spits=this.drips=0
+      this.last.copy(wolf.mouth)
+      m.bite(wolf.mouth,c.wolf.yaw,c.wolf.speed)
+      m.pool(wolf.mouth,c.wolf.yaw,fauna[h.target].body)
+    }
+    const t=h.finishTime
+    if(feeding&&t<.5){
+      // The prey rolls over as the wolf settles on it. The wound, and with it
+      // the pool, travels from the strike to where the jaws come to rest. The
+      // blood runs out on the flank the camera looks from.
+      const body=actors[h.target]?.group.position,out=m.reach*.9*side
+      m.marks[0]=wolf.mouth.x*.5+(body?.x??wolf.mouth.x)*.5+out*Math.cos(c!.wolf.yaw)
+      m.marks[1]=wolf.mouth.z*.5+(body?.z??wolf.mouth.z)*.5+out*Math.sin(c!.wolf.yaw)
+      m.marks[2]=-(actors[h.target]?.group.rotation.y??c!.wolf.yaw)
+    }
+    if(feeding&&dt>1e-5){
+      const p=wolf.mouth,j=this.jerk
+      j.x=(p.x-this.last.x)/dt;j.y=(p.y-this.last.y)/dt;j.z=(p.z-this.last.z)/dt
+      // Each time the head drives down into the prey the bite squeezes again.
+      if(j.y<0)this.falling=Math.min(this.falling,j.y)
+      if(this.falling<-.05&&j.y>=0&&t>.4&&t<3.1&&this.spits<6){
+        j.y=this.falling
+        m.spit(p,j,8)
+        this.spits++
+      }
+      // With the muzzle lifted off the prey, what is on it runs off in drops.
+      if(t>=3.45+this.drips*.3&&this.drips<3){
+        m.drip(p,j)
+        this.drips++
+      }
+      if(j.y>=0)this.falling=0
+      this.last.copy(p)
+    }
+    if(this.active){
+      // Blood reaches the muzzle with the first second of feeding and dries with the pool.
+      const age=Math.min(1,t/clotTime)
+      wolf.gore.value.set(smooth(.04,1.1,t)*(feeding?1:0),age,0,0)
+      actors[h.target]?.gore.value.set(1,age,0,0)
+    }
+    m.update(dt,feeding&&t<3.2)
+    this.stains.count=m.count
+    this.stains.visible=m.count>0
+    for(let i=this.placed;i<m.count;i++)this.place(i)
+    if(this.placed!==m.count){
+      this.placed=m.count
+      this.info.needsUpdate=true
+      this.stains.instanceMatrix.needsUpdate=true
+    }
+    // The snow shader paints the pool itself: where, how wide, which way, how dry.
+    if(m.count){
+      bloodField.at.value.set(m.marks[0],m.marks[1],1/(m.radius*poolSpan),m.marks[2])
+      bloodField.age.value=Math.min(1,(m.clock-m.marks[5])/clotTime)
+    }
+    this.clock.value=m.clock
+    this.drops.material.uniforms.screenY.value=size
+    this.drops.visible=m.alive>0
+    if(m.alive||m.landed){
+      this.buffer.needsUpdate=true
+      m.landed=0
+    }
+  }
+  reset(){
+    this.model.reset()
+    this.active=false
+    this.placed=1
+    bloodField.at.value.z=0
+    this.stains.count=0
+    this.stains.visible=false
+    this.drops.visible=false
+    this.buffer.needsUpdate=true
   }
 }
 // Particles use world-space velocities. New snow spawns around the camera
@@ -202,6 +413,7 @@ class Tracks {
 export class Weather {
   tracks:Tracks
   spray:Spray
+  blood:Gore
   snow:T.Points<T.BufferGeometry,T.ShaderMaterial>
   puff:T.Points<T.BufferGeometry,T.ShaderMaterial>
   clock=0
@@ -211,6 +423,7 @@ export class Weather {
   constructor(scene:T.Scene){
     this.tracks=new Tracks(scene)
     this.spray=new Spray(scene)
+    this.blood=new Gore(scene)
     const rng=random(13371)
     const geo=new T.BufferGeometry()
     const pos=new Float32Array(3300*3)
@@ -315,10 +528,11 @@ export class Weather {
       this.emit(p.x,y,p.z,-Math.sin(a)*k*(1.1+Math.random()),k*Math.random()*.73,Math.cos(a)*k*1.1,.48,k*(.17+.12*Math.random()))
     }
   }
-  update(h:Hunt,wolf:Creature,actors:Record<PreyKind,Creature>,dt:number,size:number,trail:Paw[]){
+  update(h:Hunt,wolf:Creature,actors:Record<PreyKind,Creature>,dt:number,size:number,trail:Paw[],side:number){
     this.clock+=dt
     this.spray.update(h,dt,size)
     this.tracks.draw(h,wolf,actors,this.clock,trail)
+    this.blood.update(h,wolf,actors,dt,size,side)
     this.puff.material.uniforms.muzzle.value.copy(wolf.mouth)
     for(const o of [this.snow,this.puff]){
       o.material.uniforms.time.value=this.clock

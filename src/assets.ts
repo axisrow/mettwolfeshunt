@@ -30,7 +30,9 @@ export async function prepareMaps(files?:Record<string,ArrayBuffer>,images?:Reco
     }
     const texture=new Texture(image)
     texture.colorSpace=SRGBColorSpace
-    if(key.endsWith('-hd.webp'))texture.wrapT=texture.wrapS=RepeatWrapping
+    // The blood atlas holds two tiles side by side; the snow looks at one square
+    // of it and must never see the next repeat.
+    if(key.endsWith('-hd.webp')&&key!=='blood-hd.webp')texture.wrapT=texture.wrapS=RepeatWrapping
     texture.anisotropy=4
     texture.needsUpdate=true
     maps[key.slice(0,-5)]=texture

@@ -52,15 +52,27 @@ export class IceView {
   }
 }
 
+// The pool of blood under a kill is painted into the snow by its own shader,
+// from the world position of each pixel, so it lies flush with the surface
+// however the bank is shaped. at holds the centre, the inverse of its width
+// and its turn; age is how far it has dried.
+export const bloodField={at:{value:new T.Vector4(0,0,0,0)},age:{value:0}}
+
 // Ice and snow share the valley mesh. The snow on a bank is porous, with
 // a thin fringe of slush. In the clear centre the reflected sky gets
 // brighter at grazing angles and roughness follows the trapped bubbles.
 export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cells=false){
   const detail=extraMap('ice-hd',maps.snow)
+  const pool=extraMap('blood-hd',maps.blood)
   const mat=new T.MeshStandardMaterial({map:maps.snow,roughness:.92})
   mat.customProgramCacheKey=()=>cells?'packed-tracks':'bank-snow'
   mat.onBeforeCompile=s=>{
     s.uniforms.stampMap={value:shadow}
+    s.uniforms.poolAt=bloodField.at
+    s.uniforms.poolAge=bloodField.age
+    s.uniforms.poolMap={value:maps.blood}
+    s.uniforms.poolDetail=pool.tex
+    s.uniforms.poolMix=pool.mix
     s.uniforms.printOrigin={value:depth.origin}
     s.uniforms.depthField={value:depth.texture}
     s.uniforms.crystal=detail.tex
@@ -94,6 +106,11 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
       uniform sampler2D crystal;
       uniform sampler2D reflection;
       uniform sampler2D hills;
+      uniform vec4 poolAt;
+      uniform float poolAge;
+      uniform sampler2D poolMap;
+      uniform sampler2D poolDetail;
+      uniform float poolMix;
       uniform mat4 iceView;
       uniform float liveReflection;
       uniform float iceDetail;
@@ -174,9 +191,29 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
       diffuseColor.rgb*=mix(vec3(1.),vec3(.417,.568,.69),cavity);
       diffuseColor.rgb+=lip*vec3(.092,.116,.13);
       diffuseColor.rgb+=glaze*vec3(.137,.155,.156)*smoothstep(.0005,.012,-relief);
+      // Blood from the kill soaks into the snow under the prey. A pixel looks
+      // at the pool from straight above, so nothing has to float above it.
+      float stain=0.;
+      float rough=roughness;
+      // Where the pixel is in the world, taken from the position it is drawn at.
+      vec3 drawn=cameraPosition+transpose(mat3(viewMatrix))*(-vViewPosition);
+      vec2 toPool=(drawn.xz-poolAt.xy)*poolAt.z;
+      float turn=poolAt.w,turned=cos(turn),aside=sin(turn);
+      vec2 poolUV=mat2(turned,-aside,aside,turned)*toPool+.5;
+      // Inside the square of the pool: both coordinates, not just one of them.
+      if(poolAt.z>0. && max(abs(poolUV.x-.5),abs(poolUV.y-.5))<.5){
+        vec2 fresh=poolUV*vec2(.5,1.);
+        vec2 crust=fresh+vec2(.5,0.);
+        vec4 blood=mix(mix(texture2D(poolMap,fresh),texture2D(poolDetail,fresh),poolMix),
+          mix(texture2D(poolMap,crust),texture2D(poolDetail,crust),poolMix),poolAge);
+        stain=blood.a;
+        // Liquid on the shore stays wet. Soaked snow and a dried crust are dull.
+        rough=mix(mix(.24,.78,1.-smoothstep(.1,.3,length(poolUV-.5))),.72,poolAge);
+        diffuseColor.rgb=mix(diffuseColor.rgb,blood.rgb,stain);
+      }
     `)
     .replace('#include <roughnessmap_fragment>',`
-      float roughnessFactor=mix(.345+.119*grain+.18*iceDirt+.13*slush,.794+.14*grit,powder);
+      float roughnessFactor=mix(mix(.345+.119*grain+.18*iceDirt+.13*slush,.794+.14*grit,powder),rough,stain);
     `)
     .replace('#include <normal_fragment_begin>',`
       #include <normal_fragment_begin>
@@ -187,7 +224,7 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
         texture2D(map,uv+di.yx).g-texture2D(map,uv-di.yx).g)*angle;
       vec2 small=vec2(texture2D(map,world*.972+di).g-grit,
         texture2D(map,world*.972+di.yx).g-grit);
-      vec2 wave=(across*.341+small*.256)*(.238+.762*nearGrain);
+      vec2 wave=(across*.341+small*.256)*(.238+.762*nearGrain)*(1.-stain);
       normal=normalize(normal-mat3(viewMatrix)*vec3(wave.x,0.,wave.y)*mix(.37,1.,powder));
       if(abs(relief)>.0001){
         vec2 tx=vec2(printOrigin.w,0.);
@@ -203,6 +240,8 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
       vec3 R=reflect(-V,N);
       float sunlight=smoothstep(.017,.13,reflectedLight.directDiffuse.r);
       outgoingLight-=totalSpecular*.59*powder;
+      // Wet blood keeps the sheen that dry powder loses, until it dries.
+      outgoingLight+=totalSpecular*.59*powder*stain*(1.-.55*poolAge);
       if(glaze>.001){
         float fresnel=.081+.72*pow(1.-clamp(dot(N,V),0.,1.),3.8);
         float a=atan(R.x,-R.z)/4.83322+.7359;
@@ -214,7 +253,7 @@ export function snowMaterial(shadow:T.Texture,depth:SnowDepth,mirror:IceView,cel
         vec2 margin=abs(proj-.5);
         float live=(1.-smoothstep(.43,.5,max(margin.x,margin.y)))*liveReflection;
         vec3 environment=mix(sky,textureLod(reflection,proj,.85+iceDirt*1.68+slush*.7).rgb,live);
-        float visible=glaze*max(.0,1.-.53*slush-.33*iceDirt-.89*fracture)*(.56+.44*shelter);
+        float visible=glaze*max(.0,1.-.53*slush-.33*iceDirt-.89*fracture)*(.56+.44*shelter)*(1.-stain);
         outgoingLight-=glaze*totalSpecular*.71;
         outgoingLight=mix(outgoingLight,environment*vec3(.825,.923,1.),fresnel*visible);
       }

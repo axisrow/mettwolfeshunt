@@ -3,7 +3,7 @@ import * as T from 'three'
 import {extraMap,maps} from './assets.ts'
 import {type Species} from './fauna.ts'
 import {smooth} from './math.ts'
-import {orbitFrame} from './faces.ts'
+import {orbitFrame,bloodCode,bloodUniforms} from './faces.ts'
 
 // Each bind-space fibre chart is aligned with the growth direction. The
 // photographed flank contributes pigment, not stretched hairs on the back.
@@ -42,10 +42,11 @@ export function groom(geo:T.BufferGeometry,kind:Species){
 }
 
 export type CoatMotion={value:T.Vector4}
-export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
+export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false,gore:CoatMotion){
   const fibre=extraMap('fibre-hd',map)
   const name=kind==='wolf'?'mask':'faces'
   const mask=extraMap(name+'-hd',maps[name])
+  const blood=extraMap('blood-hd',maps.blood)
   const orbit=orbitFrame(kind)
   const white=kind==='hare'
   const material=new T.MeshStandardMaterial({map,roughness:.89,metalness:0,
@@ -62,6 +63,10 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
     s.uniforms.headMap=mask.tex
     s.uniforms.baseHead={value:maps[name]}
     s.uniforms.headMix=mask.mix
+    s.uniforms.blood={value:maps.blood}
+    s.uniforms.bloodDetail=blood.tex
+    s.uniforms.bloodMix=blood.mix
+    s.uniforms.gore=gore
     s.uniforms.eyeCenter={value:orbit.v}
     s.uniforms.eyeBasis={value:orbit.basis}
     s.uniforms.animation=move
@@ -94,7 +99,7 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
       transformed.z+=part*.003*animation.w*gust;
       `:''}
     `)
-    s.fragmentShader=vary+`
+    s.fragmentShader=vary+bloodUniforms+bloodCode(kind)+`
       uniform sampler2D hairMap;
       uniform float detailMix;
       uniform sampler2D baseHead;
@@ -174,6 +179,11 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
               *smoothstep(-.829,-.799,restPoint.z)*(1.-smoothstep(-.726,-.692,restPoint.z));
           coatColour*=1.-.72*mouth;
         `:''}
+        // Blood soaks the undercoat and lays the strands flat.
+        vec4 bloodTex; float stain;
+        bloodAt(bloodTex,stain);
+        coatColour=mix(coatColour,bloodTex.rgb,stain*.94);
+        relief=mix(relief,1.,stain);
         diffuseColor.rgb=clamp(diffuseColor.rgb,.21,1.)*coatColour*relief;
         ${tufts?`
           float vane=1.-hairTip;
@@ -184,6 +194,9 @@ export function pelage(kind:Species,map:T.Texture,move:CoatMotion,tufts=false){
           diffuseColor.rgb*=mix(.92,1.53-.48*pale,hairTip)*(.96+.15*stripe);
         `:''}
       `)
+      .replace('#include <roughnessmap_fragment>',`
+        // Wet blood glosses the fur until it dries.
+        float roughnessFactor=roughness*(1.-.47*stain*(1.-.4*gore.y));`)
       .replace('#include <normal_fragment_begin>',`
         #include <normal_fragment_begin>
         ${tufts?'normal*=faceDirection;':''}
