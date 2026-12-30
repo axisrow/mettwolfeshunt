@@ -66,9 +66,11 @@ const capture=async (label,frame)=>{
   if(BLOOD.includes(label)){
     const {width,height,data}=PNG.sync.read(readFileSync(path))
     let spray=0,top=0
-    // Where the prey lies in the last shots of the 1280-wide replay.
+    // Where the prey lies in the last shots of the 1280-wide replay. At any
+    // other width the pool is not measured, and the log says so.
     const box=width===1280&&POOL.includes(label)?{x0:900,y0:520,x1:1110,y1:562}:undefined
-    let pool=0
+    let pool=box?0:undefined
+    if(POOL.includes(label)&&!box)console.log('The pool under the prey is read only in a 1280-wide frame: not measured at',width)
     for(let y=0;y<height;y++)for(let x=0;x<width;x++){
       const i=(y*width+x)*4,r=data[i],g=data[i+1],b=data[i+2]
       if(g<r*.5&&b<r*.62&&r>30){
@@ -77,7 +79,7 @@ const capture=async (label,frame)=>{
         if(light>top)top=light
       }
       // A dried pool lies in the shade under the prey: dark, and only plainly red.
-      if(box&&x>=box.x0&&x<box.x1&&y>=box.y0&&y<box.y1&&r-g>=14&&r-b>=8&&g-b<=6)pool++
+      if(pool!==undefined&&x>=box.x0&&x<box.x1&&y>=box.y0&&y<box.y1&&r-g>=14&&r-b>=8&&g-b<=6)pool++
     }
     blood[label]={spray,pool,top:Math.round(top)}
     console.log('Blood',label,blood[label])
@@ -285,7 +287,9 @@ try{
     if(blood.bite&&blood.spray&&blood.away){
       assert.ok(blood.bite.spray>=300*scale&&blood.spray.spray>=500*scale,'no spray in the frame of the bite')
       assert.ok(blood.land.spray>=200*scale&&blood.rest.spray>=80*scale,'no pool under the prey while it feeds')
-      if(blood.away.pool)assert.ok(blood.crust.pool>=60&&blood.away.pool>=60,'the pool did not stay after the wolf drew back')
+      // Undefined only where the pool was not measured. A pool that has
+      // vanished reads zero, and fails.
+      if(blood.away.pool!==undefined)assert.ok(blood.crust.pool>=60&&blood.away.pool>=60,'the pool did not stay after the wolf drew back')
       for(const [label,b] of Object.entries(blood))assert.ok(b.top<150,'blood glows in '+label)
       console.log('Blood at the kill passed.')
     }
