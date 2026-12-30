@@ -30,7 +30,9 @@ const sources=new Map<Node,string>()
 // Code may replace the text of a node after it was translated. Keep the source
 // so that a later switch translates the original instead of a translation.
 // A sole text child is tracked by its element, which outlives such replacements.
-const slot=(node:Node)=>node.parentNode?.childNodes.length===1?node.parentNode:node
+// Attributes are always tracked by themselves: an attribute has no parent node,
+// and the tooltip and the label of one element may differ (the pause button).
+const slot=(node:Node)=>node.nodeType===Node.TEXT_NODE&&node.parentNode?.childNodes.length===1?node.parentNode:node
 /** Swap the static text and tooltips of these nodes to the current language. */
 export function translate(...roots:(Element|DocumentFragment)[]){
   const swap=(node:Node,read:()=>string,write:(text:string)=>void)=>{

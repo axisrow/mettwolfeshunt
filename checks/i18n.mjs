@@ -269,6 +269,9 @@ try{
     assert.equal(await attr('#toolbar [data-action=settings]','title'),w.settings)
     assert.equal(await attr('#toolbar [data-action=sound]','aria-label'),w.mute)
     assert.equal(await attr('#toolbar [data-action=fullscreen]','title'),w.fullscreen)
+    // The pause button has one child node and a tooltip that differs from its label.
+    assert.equal(await attr('#toolbar [data-action=pause]','title'),w.pauseKey,'a tooltip and a label never share one entry')
+    assert.equal(await attr('#toolbar [data-action=pause]','aria-label'),w.pause)
     assert.equal(await attr('#progress','aria-label'),w.files)
     assert.match(await p.locator('#legend').innerText(),w.jump)
     await clean('cover')
