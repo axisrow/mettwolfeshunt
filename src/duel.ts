@@ -12,6 +12,13 @@ export class Duel extends Hunt {
     Object.assign(this.hare,{x:start.x,z:start.z-12,yaw:0})
     this.trail.length=0
   }
+  // The browser only needs the current pose, never the input or collision loop.
+  pose(){
+    const {phase,elapsed,simTime,contact,progressSpeed,gallop,gaze,bend,follow,
+      pivotSpeed,pivotPhase,missed,takeoffSpeed,landing,launch,supports}=this
+    return {phase,elapsed,simTime,contact,progressSpeed,gallop,gaze,bend,follow,
+      pivotSpeed,pivotPhase,missed,takeoffSpeed,landing,launch,supports}
+  }
   protected override movePrey(h:Quarry,_wolf:Body,dt:number){
     const keys=this.keys.hare,spec=fauna.hare
     h.turn=(Number(keys.right)-Number(keys.left))*3.5

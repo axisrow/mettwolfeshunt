@@ -97,7 +97,7 @@ export class View extends FollowCamera {
     this.sky.nextBreath=this.sky.clock+.1
     this.sky.puff.geometry.attributes.position.needsUpdate=true
   }
-  draw(h:Hunt,dt:number){
+  draw(h:Hunt,dt:number,focus?:PreyKind){
     fadeMaps(dt)
     this.elapsed=h.simTime
     this.wolf.animate(h,this.elapsed)
@@ -106,7 +106,7 @@ export class View extends FollowCamera {
       const quarry=h.animals[kind],creature=this.actors[kind]
       if(!quarry){creature.group.visible=false;continue}
       const gap=dist(quarry,h.wolf)
-      creature.group.visible=gap<(this.quality==='low'?53:88)
+      creature.group.visible=kind===focus||gap<(this.quality==='low'?53:88)
       if(!creature.group.visible)continue
       const far=gap>=(this.quality==='high'?32:18)
       const low=this.quality==='low'||far
@@ -121,11 +121,12 @@ export class View extends FollowCamera {
     this.land.prey.set(a.x,ground(a.x,a.z)+a.lift+spec.body*.53,a.z,
       (.34+.73*spec.body)*smooth(12,6,h.gap))
     const trail=this.marks.update(h,this.wolf)
-    this.land.update(this.camera,this.wolf.group.position,this.angle,this.elapsed,trail)
+    const center=(focus?this.actors[focus]:this.wolf).group.position
+    this.land.update(this.camera,center,this.angle,this.elapsed,trail)
     // Which flank of the wolf the camera looks from: +1 its right, -1 its left.
     const side=-Math.sign(Math.sin(this.angle-h.wolf.yaw))||1
     this.sky.update(h,this.wolf,this.actors,dt*h.timeScale,this.canvas.height,trail,side)
-    this.land.mirror.draw(this.renderer,this.scene,this.camera,this.wolf.group.position,this.land.sky,this.quality==='high')
+    this.land.mirror.draw(this.renderer,this.scene,this.camera,center,this.land.sky,this.quality==='high')
     if(this.lens)this.lens.render(this.renderer,this.scene,this.camera,this.land.daylight,this.distance+.22,smooth(.3,2.6,h.finishTime))
     else this.renderer.render(this.scene,this.camera)
   }

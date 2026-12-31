@@ -8,6 +8,10 @@ body{background:#10232d;color:#eef6fa;font:16px system-ui;text-align:center;marg
 canvas{width:min(90vw,65vh);border-radius:16px}
 button,input,select{font:inherit;padding:.6em;border:0;border-radius:6px;margin:.2em}
 button{background:#ffbf65;cursor:pointer}a{color:#ffd090}output{display:block;margin:1em}
+#stage{position:relative;margin:auto}
+#world{width:100%;height:auto;display:block}
+#stage:has(#world:not([hidden])) canvas:last-child{position:absolute;top:8px;right:8px;width:22%;border:1px solid white}
+#world[hidden]{display:none}
 </style>
 <h1>Тайга · 1 на 1</h1>
 <form hidden>
@@ -20,10 +24,13 @@ button{background:#ffbf65;cursor:pointer}a{color:#ffd090}output{display:block;ma
 <button id="again" hidden>Реванш</button>
 <a href="/" hidden>Выйти</a>
 <p>↑ Бег · ← → Поворот · ↓ Торможение · Волк — Shift для ускорения, пробел для прыжка</p>
-<canvas width="720" height="720" hidden></canvas>
+<div id="stage">
+<canvas id="world" aria-label="Трёхмерная охота" hidden></canvas>
+<canvas id="map" width="720" height="720" hidden></canvas>
+</div>
 <script type="module">
 const $=s=>document.querySelector(s)
-const canvas=$('canvas'),ctx=canvas.getContext('2d'),status=$('output'),again=$('#again')
+const canvas=$('#map'),ctx=canvas.getContext('2d'),status=$('output'),again=$('#again')
 const names={wolf:'Волк',hare:'Заяц'}
 const map=await fetch('/map').then(r=>r.json())
 const invite=new URLSearchParams(location.hash.slice(1))
@@ -47,6 +54,31 @@ $('form').onsubmit=e=>{
   $('form').hidden=true
   $('a').hidden=false
   poll(e.submitter.value==='join'?{join:true}:{create:true})
+}
+const world=$('#world')
+let render,latest,frame
+function paint(){
+  frame=undefined
+  try{
+    render(latest,role)
+    world.hidden=false
+    world.dataset.role=role
+    world.dataset.phase=latest.phase
+    world.dataset.round=latest.round
+  }catch(error){
+    console.warn(error)
+    world.hidden=true
+    render=null
+  }
+}
+status.value='Загрузка тайги…'
+try{
+  const scene=await import('/scene.js')
+  render=await scene.prepare(world)
+  status.value='Заяц побеждает, если продержится 3 минуты.'
+}catch(error){
+  console.warn(error)
+  status.value='3D недоступно. Игра на карте.'
 }
 $('form').hidden=false
 async function poll(action={},retry=true){
@@ -80,6 +112,10 @@ async function poll(action={},retry=true){
         +(s.closed&&s.phase!=='forfeit'?' · Соперник вышел':again.disabled?' · Ждём реванша':''):
       'Раунд '+round+' · '+Math.ceil(s.timeLeft)+' с · Силы волка '+Math.round(s.stamina*100)+'%'
     draw(s)
+    if(render){
+      latest=s
+      frame??=requestAnimationFrame(paint)
+    }
     if(!s.closed&&s.phase!=='forfeit')setTimeout(poll,40)
   }catch{
     if(token&&retry){

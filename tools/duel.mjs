@@ -1,5 +1,5 @@
 import {createServer} from 'node:http'
-import {readFileSync} from 'node:fs'
+import {readFileSync,readdirSync} from 'node:fs'
 import {randomBytes} from 'node:crypto'
 import {Forest,edge} from '../src/terrain.ts'
 import {Duel} from '../src/duel.ts'
@@ -12,6 +12,21 @@ const map=JSON.stringify({edge,objects:[...forest.bins.values()].flat()
   .filter(a=>a.kind!=='rock'||a.h>=.51).map(({x,z,r})=>[x,z,r])})
 const page=readFileSync(new URL('./duel.html',import.meta.url))
 const timeout=5000
+
+// Use the standalone engine's embedded asset format, only on the local duel server.
+let bundle
+async function scene(){
+  const {build}=await import('esbuild')
+  const assets=new URL('../assets/',import.meta.url)
+  const data={}
+  for(const key of readdirSync(assets)){
+    if(!/\.(webp|motion|skin)$/.test(key)||key==='cover.webp'||key.endsWith('-hd.webp'))continue
+    data[key]=readFileSync(new URL(key,assets)).toString('base64')
+  }
+  const result=await build({entryPoints:['src/duel-view.ts'],bundle:true,format:'esm',
+    target:'es2022',write:false,banner:{js:'window.data='+JSON.stringify(data)+';'}})
+  return result.outputFiles[0].contents
+}
 
 class Room {
   players={}
@@ -75,7 +90,7 @@ class Room {
     const {wolf,hare,timeLeft,stamina,lunge}=this.game
     const {phase,round}=this
     const winner=phase==='capture'?'wolf':phase==='survival'?'hare':this.winner
-    return {phase,round,winner,wolf,hare,timeLeft,stamina,lunge,
+    return {phase,round,winner,pose:this.game.pose(),wolf,hare,timeLeft,stamina,lunge,
       closed:this.closed,ready:roles.filter(role=>this.players[role]?.ready)}
   }
 }
@@ -95,6 +110,10 @@ export function duelServer(clock=()=>performance.now()){
     const host='127.0.0.1:'+req.socket.localPort
     if(req.headers.host!==host)return send(403)
     if(req.method==='GET'&&req.url==='/')return send(200,page,'text/html; charset=utf-8')
+    if(req.method==='GET'&&req.url==='/scene.js'){
+      try{return send(200,await (bundle??=scene()),'text/javascript')}
+      catch(err){bundle=undefined;console.error(err);return send(500)}
+    }
     if(req.method==='GET'&&req.url==='/map')return send(200,map)
     if(req.method!=='POST'||req.url!=='/play'||req.headers['content-type']!=='application/json'
       ||(req.headers.origin&&req.headers.origin!=='http://'+host))return send(403)
