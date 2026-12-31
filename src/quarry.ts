@@ -156,6 +156,11 @@ export function flee(h:Quarry,forest:Forest,w:Body,dt:number,pace=1){
   const cornering=Math.abs(turn/dt)
   const launch=1-.82*smooth(.73,1.9,Math.abs(delta(h.yaw,h.targetAngle)))
   const speed=(spec.run-smooth(1,9,h.escape)*spec.fade-cornering*.184)*(1-smooth(23,36,d)*.82)*launch*pace
+  return advance(h,forest,dt,speed,stopping)
+}
+
+export function advance(h:Quarry,forest:Forest,dt:number,speed:number,stopping:boolean){
+  const spec=fauna[h.kind]
   h.speed=damp(h.speed,stopping?0:speed,stopping?6.6:h.kind==='boar'?5.4:h.kind==='opossum'?6.2:9,dt)
   const p=offset(h,h.yaw,h.speed*dt)
   forest.resolve(p,spec.size)
