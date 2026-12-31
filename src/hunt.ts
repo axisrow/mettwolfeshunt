@@ -159,7 +159,7 @@ export class Hunt {
       const {end,hit}=pounce(this.forest,future,look,i/strikeFrames,strikeTick)
       if(hit)return false
       Object.assign(future,end)
-      flee(prey,this.forest,future,strikeTick,this.preyPace)
+      this.movePrey(prey,future,strikeTick)
       if(touch(this.forest,future,prey,(i+1)/strikeFrames))return true
     }
     return false
@@ -249,11 +249,14 @@ export class Hunt {
     this.timeScale=1
     this.signal('catch')
   }
+  protected movePrey(a:Quarry,w:Body,dt:number){
+    return flee(a,this.forest,w,dt,this.preyPace)
+  }
   private updateAnimals(dt:number){
     for(const kind of this.kinds){
       if(this.contact?.quarry.kind===kind)continue
       const a=this.animals[kind],running=a.running
-      const n=flee(a,this.forest,this.wolf,dt,this.preyPace)
+      const n=this.movePrey(a,this.wolf,dt)
       if(!running&&a.running&&kind===this.target)this.signal('startle')
       if(n>0)this.feet(a,kind,n)
     }

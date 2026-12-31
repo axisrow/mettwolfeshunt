@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тайга · 1 на 1</title>
+<style>
+body{background:#10232d;color:#eef6fa;font:16px system-ui;text-align:center;margin:3vh auto;max-width:780px}
+canvas{width:min(90vw,65vh);border-radius:16px}
+button,input,select{font:inherit;padding:.6em;border:0;border-radius:6px;margin:.2em}
+button{background:#ffbf65;cursor:pointer}a{color:#ffd090}output{display:block;margin:1em}
+#stage{position:relative;margin:auto}
+#world{width:100%;height:auto;display:block}
+#stage:has(#world:not([hidden])) canvas:last-child{position:absolute;top:8px;right:8px;width:22%;border:1px solid white}
+#world[hidden]{display:none}
+</style>
+<h1>Тайга · 1 на 1</h1>
+<form hidden>
+<select aria-label="Роль"><option value="wolf">Волк</option><option value="hare">Заяц</option></select>
+<input placeholder="Код для входа" aria-label="Код" maxlength="16">
+<button>Создать</button><button value="join">Войти</button>
+</form>
+<div id="room"></div>
+<output>Заяц побеждает, если продержится 3 минуты.</output>
+<button id="again" hidden>Реванш</button>
+<a href="/" hidden>Выйти</a>
+<p>↑ Бег · ← → Поворот · ↓ Торможение · Волк — Shift для ускорения, пробел для прыжка</p>
+<div id="stage">
+<canvas id="world" aria-label="Трёхмерная охота" hidden></canvas>
+<canvas id="map" width="720" height="720" hidden></canvas>
+</div>
+<script type="module">
+const $=s=>document.querySelector(s)
+const canvas=$('#map'),ctx=canvas.getContext('2d'),status=$('output'),again=$('#again')
+const names={wolf:'Волк',hare:'Заяц'}
+const map=await fetch('/map').then(r=>r.json())
+const invite=new URLSearchParams(location.hash.slice(1))
+$('input').value=invite.get('code')||''
+if(invite.get('role')==='hare')$('select').value='hare'
+let role,code,token,round=0,seq=0,attack=false,rematch=false
+const held=new Set()
+onkeydown=e=>{
+  if(!token)return
+  if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()
+  held.add(e.key)
+  if(e.code==='Space'&&!e.repeat)attack=true
+}
+onkeyup=e=>held.delete(e.key)
+onblur=()=>{held.clear();attack=false}
+again.onclick=()=>{rematch=true;again.disabled=true}
+$('form').onsubmit=e=>{
+  e.preventDefault()
+  role=$('select').value
+  code=$('input').value.trim()
+  $('form').hidden=true
+  $('a').hidden=false
+  poll(e.submitter.value==='join'?{join:true}:{create:true})
+}
+const world=$('#world')
+let render,latest,frame
+function paint(){
+  frame=undefined
+  try{
+    render(latest,role)
+    world.hidden=false
+    world.dataset.role=role
+    world.dataset.phase=latest.phase
+    world.dataset.round=latest.round
+  }catch(error){
+    console.warn(error)
+    world.hidden=true
+    render=null
+  }
+}
+status.value='Загрузка тайги…'
+try{
+  const scene=await import('/scene.js')
+  render=await scene.prepare(world)
+  status.value='Заяц побеждает, если продержится 3 минуты.'
+}catch(error){
+  console.warn(error)
+  status.value='3D недоступно. Игра на карте.'
+}
+$('form').hidden=false
+async function poll(action={},retry=true){
+  const keys={up:held.has('ArrowUp'),down:held.has('ArrowDown'),left:held.has('ArrowLeft'),
+    right:held.has('ArrowRight'),sprint:held.has('Shift')}
+  const body=JSON.stringify({...action,code,role,token,round,seq:++seq,keys,attack,rematch})
+  attack=rematch=false
+  try{
+    const response=await fetch('/play',{method:'POST',headers:{'Content-Type':'application/json'},
+      body,signal:AbortSignal.timeout(1800)})
+    if(!response.ok){
+      status.value=response.status===409?'Роль занята':'Комната недоступна'
+      return
+    }
+    const s=await response.json()
+    if(s.token){
+      token=s.token
+      code=s.code
+      const link=document.createElement('a')
+      link.href='/#code='+code+'&role='+(role==='wolf'?'hare':'wolf')
+      link.textContent='Пригласить по ссылке'
+      $('#room').replaceChildren('Вы — '+names[role]+' (бирюзовый контур) · '+code+' · ',link)
+    }
+    round=s.round
+    status.dataset.phase=s.phase
+    status.dataset.round=round
+    again.hidden=!s.winner||s.phase==='forfeit'||s.closed
+    again.disabled=s.ready.includes(role)
+    status.value=s.phase==='waiting'?'Ожидаем второго игрока':
+      s.winner?names[s.winner]+' победил · '+({capture:'Захват',survival:'Время вышло',forfeit:'Соперник отключился'})[s.phase]
+        +(s.closed&&s.phase!=='forfeit'?' · Соперник вышел':again.disabled?' · Ждём реванша':''):
+      'Раунд '+round+' · '+Math.ceil(s.timeLeft)+' с · Силы волка '+Math.round(s.stamina*100)+'%'
+    draw(s)
+    if(render){
+      latest=s
+      frame??=requestAnimationFrame(paint)
+    }
+    if(!s.closed&&s.phase!=='forfeit')setTimeout(poll,40)
+  }catch{
+    if(token&&retry){
+      status.value='Восстанавливаем связь…'
+      setTimeout(()=>poll({},false),150)
+    }else status.value='Связь потеряна. Выйдите и создайте новую комнату.'
+  }
+}
+function draw({wolf,hare,lunge}){
+  canvas.hidden=false
+  const scale=600/Math.max(32,Math.abs(wolf.x-hare.x),Math.abs(wolf.z-hare.z))
+  const x=(wolf.x+hare.x)/2,z=(wolf.z+hare.z)/2
+  ctx.resetTransform()
+  ctx.fillStyle='#8499a4'
+  ctx.fillRect(0,0,720,720)
+  ctx.translate(360,360)
+  ctx.scale(scale,scale)
+  ctx.translate(-x,-z)
+  ctx.fillStyle='#e2eff5'
+  ctx.fillRect(-map.edge,-map.edge,2*map.edge,2*map.edge)
+  ctx.fillStyle='#51746f'
+  ctx.beginPath()
+  for(const [a,b,r] of map.objects){
+    if(Math.max(Math.abs(a-x),Math.abs(b-z))*scale>400)continue
+    ctx.moveTo(a+r,b)
+    ctx.arc(a,b,r,0,Math.PI*2)
+  }
+  ctx.fill()
+  for(const [kind,p] of Object.entries({wolf,hare})){
+    ctx.save()
+    ctx.translate(p.x,p.z)
+    ctx.rotate(p.yaw)
+    ctx.scale(1/scale,1/scale)
+    ctx.fillStyle=kind==='wolf'?(lunge?'#bf3524':'#19304e'):'#ec9129'
+    ctx.strokeStyle=role===kind?'#008ca5':'white'
+    ctx.lineWidth=3
+    ctx.beginPath()
+    ctx.moveTo(0,-16);ctx.lineTo(10,10);ctx.lineTo(0,6);ctx.lineTo(-10,10);ctx.closePath()
+    ctx.fill();ctx.stroke()
+    ctx.restore()
+  }
+}
+</script>
+</html>

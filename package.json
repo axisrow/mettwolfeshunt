@@ -25,7 +25,9 @@
     "check:visual": "node checks/visual.mjs",
     "check:blood": "WIDTH=${WIDTH:-1280} node checks/visual.mjs catch bite spray land rest contact crust leave away",
     "check:quality": "node checks/quality.mjs",
-    "check:comparison": "node checks/comparison.mjs"
+    "check:comparison": "node checks/comparison.mjs",
+    "duel": "node tools/duel.mjs",
+    "check:duel": "node checks/duel.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^6.0.0",
